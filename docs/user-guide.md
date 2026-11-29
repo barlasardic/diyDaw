@@ -64,11 +64,12 @@ From top to bottom:
 
 1. **Top bar (transport):** file menu, tempo, metronome, Pattern/Song, play/stop, position, view,
    and add-track buttons.
-2. **Position bar:** a thin overview of the whole song. Drag it to navigate through the song.
-3. **Main area:** Arrangement (timeline) or Mixer. Switch between them with **Tab**.
-4. **Divider:** the thin bar between the main area and bottom panel. Drag to resize the bottom
+2. **Toolbar:** icon buttons for common commands (see [Toolbar](#toolbar)).
+3. **Position bar:** a thin overview of the whole song. Drag it to navigate through the song.
+4. **Main area:** Arrangement (timeline) or Mixer. Switch between them with **Tab**.
+5. **Divider:** the thin bar between the main area and bottom panel. Drag to resize the bottom
    panel; double-click to close or open it.
-5. **Bottom panel (detail view):** the selected clip's editor (piano roll) or selected track's
+6. **Bottom panel (detail view):** the selected clip's editor (piano roll) or selected track's
    device chain.
 
 The window title shows the project name. Unsaved changes add `*` after the name, for example
@@ -94,6 +95,26 @@ From left to right:
 | **Audio...** | Audio device settings (see [Audio settings](#21-audio-settings)) |
 
 **Space** is the quickest way to start and stop playback.
+
+Hover over any button for half a second to see what it does; buttons that run a command also
+show its current keyboard shortcut (it follows your changes in the Shortcuts editor).
+
+### Toolbar
+
+The row of icons under the top bar runs the same commands as the keyboard shortcuts. Hover over
+an icon to see its name, shortcut and what it does. Edit buttons act on the arrangement or the
+piano roll, whichever you used last; greyed-out buttons have nothing to act on right now, and
+toggles (follow, bottom panel, full screen) light up while they are on.
+
+| Group | Buttons |
+| --- | --- |
+| File | New, Open, Save, Export Audio |
+| Undo | Undo, Redo |
+| Edit | Cut, Copy, Paste, Duplicate, Delete, Split at Playhead, Toggle Clip Loop |
+| Transport | Go to Start, Back One Bar, Forward One Bar, Go to End |
+| Zoom | Zoom In, Zoom Out, Zoom to Fit, Follow Playhead |
+| View | Show Devices, Show Piano Roll, Show / Hide Bottom Panel, Full Screen |
+| Right edge | Preferences (audio settings and shortcuts) |
 
 ## 4. Position bar
 

@@ -107,6 +107,7 @@ if(DAW_BUILD_APP)
         app/Main.cpp
         app/MainComponent.cpp
         app/Commands.cpp
+        app/CommandToolbar.cpp
         app/PreferencesPanel.cpp
         app/plugins/PluginManager.cpp
         app/plugins/PluginWindows.cpp

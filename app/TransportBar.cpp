@@ -1,4 +1,5 @@
 #include "TransportBar.h"
+#include "Commands.h"
 #include "DawLookAndFeel.h"
 #include "ProjectControls.h"
 
@@ -38,7 +39,7 @@ TransportBar::TransportBar (Project& p) : project (p), engine (p.getEngine())
     auto& transport = engine.getTransport();
 
     fileButton.setMouseClickGrabsKeyboardFocus (false);
-    fileButton.setTooltip ("New, open and save projects");
+    fileButton.setTooltip ("File\nNew, open, save, export and plugins");
     fileButton.onClick = [this] { if (onFileMenu) onFileMenu(); };
     addAndMakeVisible (fileButton);
 
@@ -90,8 +91,6 @@ TransportBar::TransportBar (Project& p) : project (p), engine (p.getEngine())
         b->setColour (juce::TextButton::textColourOnId, juce::Colours::black);
         addAndMakeVisible (*b);
     }
-    patternButton.setTooltip ("Pattern mode: loop only the clip open in the piano roll");
-    songButton.setTooltip ("Song mode: play the arrangement");
     patternButton.setConnectedEdges (juce::Button::ConnectedOnRight);
     songButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
     patternButton.onClick = [this] { if (onModeChanged) onModeChanged (true); };
@@ -110,30 +109,40 @@ TransportBar::TransportBar (Project& p) : project (p), engine (p.getEngine())
     addAndMakeVisible (positionLabel);
 
     addTrackButton.setMouseClickGrabsKeyboardFocus (false);
-    addTrackButton.setTooltip ("New audio track (Ctrl+T)");
     addTrackButton.onClick = [this] { if (onAddTrack) onAddTrack(); };
     addAndMakeVisible (addTrackButton);
 
     addMidiTrackButton.setMouseClickGrabsKeyboardFocus (false);
-    addMidiTrackButton.setTooltip ("New MIDI track with a synth (Ctrl+Shift+T)");
     addMidiTrackButton.onClick = [this] { if (onAddMidiTrack) onAddMidiTrack(); };
     addAndMakeVisible (addMidiTrackButton);
 
     addDrumTrackButton.setMouseClickGrabsKeyboardFocus (false);
-    addDrumTrackButton.setTooltip ("New drum track: a drum rack with the builtin kit (Ctrl+Alt+T)");
     addDrumTrackButton.onClick = [this] { if (onAddDrumTrack) onAddDrumTrack(); };
     addAndMakeVisible (addDrumTrackButton);
 
     viewButton.setMouseClickGrabsKeyboardFocus (false);
-    viewButton.setTooltip ("Switch between arrangement and mixer (Tab)");
     viewButton.onClick = [this] { if (onToggleView) onToggleView(); };
     addAndMakeVisible (viewButton);
 
     settingsButton.setMouseClickGrabsKeyboardFocus (false);
+    settingsButton.setTooltip ("Audio settings\nOutput device, sample rate and buffer size");
     settingsButton.onClick = [this] { if (onAudioSettings) onAudioSettings(); };
     addAndMakeVisible (settingsButton);
 
     refresh();
+}
+
+void TransportBar::updateShortcutTooltips (const juce::KeyPressMappingSet& mappings)
+{
+    using namespace commands;
+    playButton.setTooltip (getTooltip (playStop, mappings));
+    stopButton.setTooltip (getTooltip (playStop, mappings, "Stop; press again while stopped to return to the start"));
+    patternButton.setTooltip (getTooltip (togglePatternMode, mappings, "Pattern mode: loop only the clip open in the piano roll"));
+    songButton.setTooltip (getTooltip (togglePatternMode, mappings, "Song mode: play the arrangement"));
+    addTrackButton.setTooltip (getTooltip (addAudioTrack, mappings));
+    addMidiTrackButton.setTooltip (getTooltip (addMidiTrack, mappings));
+    addDrumTrackButton.setTooltip (getTooltip (addDrumTrack, mappings, "Add a drum track: a drum rack with the builtin kit"));
+    viewButton.setTooltip (getTooltip (toggleMixer, mappings));
 }
 
 void TransportBar::setPatternMode (bool isPattern)

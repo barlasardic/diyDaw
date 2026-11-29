@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ArrangementView.h"
+#include "CommandToolbar.h"
 #include "Commands.h"
 #include "DawLookAndFeel.h"
 #include "DetailView.h"
@@ -151,7 +152,7 @@ private:
     void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override;
 
     DawLookAndFeel lookAndFeel;
-    juce::TooltipWindow tooltipWindow { this, 700 };
+    juce::TooltipWindow tooltipWindow { this, 500 };
 
     // Declared before the views: they hold its key mappings as a key listener.
     juce::ApplicationCommandManager commandManager;
@@ -179,6 +180,7 @@ private:
     std::unique_ptr<ExportJob> exportJob;
 
     TransportBar transportBar { project };
+    CommandToolbar commandToolbar { *this, *commandManager.getKeyMappings() };
     ArrangementView arrangement { project };
     DetailView detail { project };
     PanelDivider detailDivider;

@@ -120,6 +120,54 @@ void getInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
         info.defaultKeypresses.add (k);
 }
 
+juce::String getKeyText (const juce::KeyPress& k)
+{
+    // JUCE describes keys as "ctrl + shift + cursor left"; show "Ctrl+Shift+Left".
+    auto rest = k.getTextDescription();
+    juce::StringArray parts;
+    for (auto i = rest.indexOf (" + "); i > 0; i = rest.indexOf (" + "))
+    {
+        parts.add (rest.substring (0, i));
+        rest = rest.substring (i + 3);
+    }
+    parts.add (rest);
+
+    for (auto& part : parts)
+    {
+        if (part == "spacebar")
+            part = "Space";
+        else if (part.startsWith ("cursor "))
+            part = part.fromFirstOccurrenceOf ("cursor ", false, false);
+        else if (part.startsWith ("numpad "))
+            part = "Num" + part.fromFirstOccurrenceOf ("numpad ", false, false);
+
+        auto words = juce::StringArray::fromTokens (part, " ", {});
+        for (auto& w : words)
+            w = w.substring (0, 1).toUpperCase() + w.substring (1);
+        part = words.joinIntoString (" ");
+    }
+    return parts.joinIntoString ("+");
+}
+
+juce::String getTooltip (juce::CommandID id, const juce::KeyPressMappingSet& mappings,
+                         const juce::String& description)
+{
+    juce::ApplicationCommandInfo info (id);
+    getInfo (id, info);
+
+    juce::StringArray keys;
+    for (const auto& k : mappings.getKeyPressesAssignedToCommand (id))
+        keys.add (getKeyText (k));
+
+    juce::String tip (info.shortName);
+    if (! keys.isEmpty())
+        tip << "\t" << keys.joinIntoString ("  /  ");
+    const auto& text = description.isNotEmpty() ? description : info.description;
+    if (text.isNotEmpty())
+        tip << "\n" << text;
+    return tip;
+}
+
 juce::StringArray findDefaultKeyConflicts()
 {
     juce::StringArray conflicts;

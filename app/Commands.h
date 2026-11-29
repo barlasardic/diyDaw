@@ -89,6 +89,15 @@ bool isEditorCommand (juce::CommandID);
     message thread. */
 void getInfo (juce::CommandID, juce::ApplicationCommandInfo&);
 
+/** Short display text of a key press, e.g. "Ctrl+Shift+S", "Space", "Left". */
+juce::String getKeyText (const juce::KeyPress&);
+
+/** Tooltip of a button that runs a command: "Name\tKeys\nDescription" (DawLookAndFeel draws
+    the name bold and the keys highlighted). The keys come from the current mappings, so they
+    follow the user's edits; a non-empty 'description' replaces the command's own. */
+juce::String getTooltip (juce::CommandID, const juce::KeyPressMappingSet&,
+                         const juce::String& description = {});
+
 /** Default key presses that are assigned to more than one command (should be empty). */
 juce::StringArray findDefaultKeyConflicts();
 

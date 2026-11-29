@@ -129,6 +129,9 @@ their per-track components from ValueTree child-added/removed callbacks.
 - Components' `keyPressed` only handle gesture keys like Escape; the editors have the key
   mappings as a KeyListener so a parent Viewport can't take arrow / page keys first. Unmapped
   plain letters fall through to the computer MIDI keyboard.
+- `app/CommandToolbar` (row under the transport bar) has an icon button per common command; it
+  invokes them on MainComponent and its tooltips come from `commands::getTooltip` (name, current
+  keys, description). Tooltips appear after 500 ms; `DawLookAndFeel` draws "Title\tKeys\nText".
 - File > Preferences (F10) has the Shortcuts editor (`app/PreferencesPanel`); snapshot it with
   `--dialog shortcuts`.
 

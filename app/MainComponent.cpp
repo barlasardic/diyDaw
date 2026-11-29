@@ -36,6 +36,7 @@ MainComponent::MainComponent (PluginHost::FormatSetup formats) : pluginHost (std
     transportBar.onAudioSettings = [this] { showPreferences (PreferencesPanel::Page::audio); };
     transportBar.onToggleView = [this] { setShowingMixer (! showingMixer); };
     addAndMakeVisible (transportBar);
+    addAndMakeVisible (commandToolbar);
 
     arrangement.onAddTrackRequested = [this] { addTrack(); };
     arrangement.onTrackSelected = [this] (juce::ValueTree track) { selectTrack (track); };
@@ -89,6 +90,7 @@ MainComponent::MainComponent (PluginHost::FormatSetup formats) : pluginHost (std
         if (const auto xml = s->getXmlValue ("keyMappings"))
             commandManager.getKeyMappings()->restoreFromXml (*xml);
     commandManager.getKeyMappings()->addChangeListener (this);
+    transportBar.updateShortcutTooltips (*commandManager.getKeyMappings());
     // The editors check the mappings right after their own keyPressed, before a parent
     // viewport can take arrow / page keys for scrolling.
     arrangement.getLanesComponent().addKeyListener (commandManager.getKeyMappings());
@@ -207,6 +209,7 @@ void MainComponent::timerCallback()
     engine.collectGarbage();
     updatePlaybackRange();
     transportBar.refresh();
+    commandToolbar.refresh();
     positionBar.refresh();
     detail.refresh();
     updateTitle();
@@ -881,6 +884,7 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
 
 void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    transportBar.updateShortcutTooltips (*commandManager.getKeyMappings());
     if (auto* s = appSettings.getUserSettings())
     {
         // Only the differences from the defaults, so new default keys reach existing users.
@@ -1171,6 +1175,7 @@ void MainComponent::resized()
 {
     auto area = getLocalBounds();
     transportBar.setBounds (area.removeFromTop (48));
+    commandToolbar.setBounds (area.removeFromTop (CommandToolbar::preferredHeight));
     positionBar.setBounds (area.removeFromTop (SongPositionBar::preferredHeight));
     // The detail panel keeps its height; the arrangement / mixer gets the rest (at least 120 px).
     constexpr int minDetail = 120, minMain = 120;

@@ -41,6 +41,12 @@ public:
                            juce::Slider::SliderStyle, juce::Slider&) override;
 
     juce::Font getTextButtonFont (juce::TextButton&, int buttonHeight) override;
+
+    /** Tooltips: the first line is a bold title; "Title\tKeys" shows a shortcut after it in the
+        accent colour (see commands::getTooltip); further lines are a dimmer description. */
+    juce::Rectangle<int> getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos,
+                                           juce::Rectangle<int> parentArea) override;
+    void drawTooltip (juce::Graphics&, const juce::String& text, int width, int height) override;
     juce::Font getLabelFont (juce::Label&) override;
 };
 

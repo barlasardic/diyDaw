@@ -441,6 +441,7 @@ PluginHost (model/)                            PluginDevices (model/)
 | --- | --- |
 | `MainComponent` | Audio device, engine, project, plugin host; file operations; shortcuts; live-note routing; Pattern mode; 30 Hz timer (meters, playhead, garbage collection) |
 | `TransportBar` | Tempo, metronome, PAT/SONG, play/stop, position, adding tracks |
+| `CommandToolbar` | Icon buttons under the transport bar that run commands on `MainComponent` (editor commands go to the last focused editor); tooltips show the current shortcut (`commands::getTooltip`, drawn by `DawLookAndFeel`) |
 | `SongPositionBar` | Song position bar |
 | `ArrangementView` | Timeline: track lanes, clips, drag previews, file drops, automation lanes, variable-height layout |
 | `TrackHeader`, `TimeRuler`, `ClipPainter`, `TimelineGeometry`, `AutomationLane` | Arrangement building blocks |

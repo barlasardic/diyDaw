@@ -65,12 +65,13 @@ Yukarıdan aşağı:
 
 1. **Üst bar (transport):** dosya menüsü, tempo, metronom, Pattern/Song, çal/dur, konum, görünüm
    ve track ekleme düğmeleri.
-2. **Konum çubuğu:** şarkının tamamını gösteren ince çubuk. Tutup sürükleyerek şarkıda
+2. **Araç çubuğu:** sık kullanılan komutların ikon düğmeleri (bkz. [Araç çubuğu](#araç-çubuğu)).
+3. **Konum çubuğu:** şarkının tamamını gösteren ince çubuk. Tutup sürükleyerek şarkıda
    gezinebilirsin.
-3. **Ana alan:** Arrangement (zaman çizelgesi) ya da Mikser. İkisi arasında **Tab** ile geçilir.
-4. **Ayırıcı çubuk:** ana alan ile alt panel arasındaki ince çubuk. Sürükleyerek alt panelin
+4. **Ana alan:** Arrangement (zaman çizelgesi) ya da Mikser. İkisi arasında **Tab** ile geçilir.
+5. **Ayırıcı çubuk:** ana alan ile alt panel arasındaki ince çubuk. Sürükleyerek alt panelin
    yüksekliğini değiştirirsin, çift tıklayınca alt panel kapanır ya da açılır.
-5. **Alt panel (detail view):** seçili clip'in editörü (piano roll) ya da seçili track'in cihaz
+6. **Alt panel (detail view):** seçili clip'in editörü (piano roll) ya da seçili track'in cihaz
    zinciri.
 
 Pencere başlığında projenin adı yazar. Kaydedilmemiş değişiklik varsa adın sonunda `*` çıkar
@@ -96,6 +97,28 @@ Soldan sağa:
 | **Audio...** | Ses kartı ayarları (bkz. [Ses ayarları](#21-ses-ayarları)) |
 
 Çalmayı başlatıp durdurmanın en hızlı yolu **Space** tuşudur.
+
+Herhangi bir düğmenin üzerinde yarım saniye beklersen ne işe yaradığı görünür; bir komut
+çalıştıran düğmeler o komutun güncel klavye kısayolunu da gösterir (Kısayollar editöründe
+yaptığın değişiklikleri takip eder).
+
+### Araç çubuğu
+
+Üst barın altındaki ikon sırası, klavye kısayollarıyla aynı komutları çalıştırır. İkonun
+üzerinde bekleyince adı, kısayolu ve ne yaptığı görünür. Düzenleme düğmeleri en son
+kullandığın editöre (arrangement ya da piano roll) uygulanır; soluk düğmelerin o an üzerinde
+çalışacağı bir şey yoktur, aç/kapa düğmeleri (playhead takibi, alt panel, tam ekran) açıkken
+turuncu yanar.
+
+| Grup | Düğmeler |
+| --- | --- |
+| Dosya | Yeni, Aç, Kaydet, Ses olarak dışa aktar |
+| Geri al | Geri al, Yinele |
+| Düzenle | Kes, Kopyala, Yapıştır, Çoğalt, Sil, Playhead'den böl, Clip döngüsü aç/kapa |
+| Transport | Başa git, Bir bar geri, Bir bar ileri, Sona git |
+| Zoom | Yakınlaş, Uzaklaş, Sığdır, Playhead'i takip et |
+| Görünüm | Cihazları göster, Piano roll'u göster, Alt paneli göster/gizle, Tam ekran |
+| Sağ kenar | Tercihler (ses ayarları ve kısayollar) |
 
 ## 4. Konum çubuğu
 

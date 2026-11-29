@@ -1,7 +1,35 @@
 #include "DawLookAndFeel.h"
 
+#include <cmath>
+
 namespace daw
 {
+
+namespace
+{
+    constexpr float tooltipPadX = 8.0f, tooltipPadY = 5.0f;
+
+    juce::TextLayout layoutTooltip (const juce::String& text)
+    {
+        const auto title = text.upToFirstOccurrenceOf ("\n", false, false);
+        const auto body = text.fromFirstOccurrenceOf ("\n", false, false);
+        const auto name = title.upToFirstOccurrenceOf ("\t", false, false);
+        const auto keys = title.fromFirstOccurrenceOf ("\t", false, false);
+
+        juce::AttributedString s;
+        s.setWordWrap (juce::AttributedString::byWord);
+        s.setJustification (juce::Justification::topLeft);
+        s.append (name, juce::FontOptions (13.0f, juce::Font::bold), colours::text);
+        if (keys.isNotEmpty())
+            s.append ("    " + keys, juce::FontOptions (12.5f, juce::Font::bold), colours::accent);
+        if (body.isNotEmpty())
+            s.append ("\n" + body, juce::FontOptions (12.5f), colours::text.darker (0.25f));
+
+        juce::TextLayout layout;
+        layout.createLayout (s, 340.0f);
+        return layout;
+    }
+}
 
 DawLookAndFeel::DawLookAndFeel()
 {
@@ -118,6 +146,30 @@ void DawLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int widt
 juce::Font DawLookAndFeel::getTextButtonFont (juce::TextButton&, int buttonHeight)
 {
     return juce::FontOptions (juce::jmin (13.0f, (float) buttonHeight * 0.6f), juce::Font::bold);
+}
+
+juce::Rectangle<int> DawLookAndFeel::getTooltipBounds (const juce::String& tipText, juce::Point<int> screenPos,
+                                                      juce::Rectangle<int> parentArea)
+{
+    const auto layout = layoutTooltip (tipText);
+    const auto w = (int) std::ceil (layout.getWidth() + 2.0f * tooltipPadX);
+    const auto h = (int) std::ceil (layout.getHeight() + 2.0f * tooltipPadY);
+
+    return juce::Rectangle<int> (screenPos.x > parentArea.getCentreX() ? screenPos.x - (w + 12) : screenPos.x + 16,
+                                 screenPos.y > parentArea.getCentreY() ? screenPos.y - (h + 6) : screenPos.y + 18,
+                                 w, h)
+        .constrainedWithin (parentArea);
+}
+
+void DawLookAndFeel::drawTooltip (juce::Graphics& g, const juce::String& text, int width, int height)
+{
+    const auto bounds = juce::Rectangle<int> (width, height).toFloat();
+    g.setColour (colours::panelRaised.darker (0.35f));
+    g.fillRoundedRectangle (bounds, 4.0f);
+    g.setColour (colours::outline);
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 4.0f, 1.0f);
+
+    layoutTooltip (text).draw (g, bounds.reduced (tooltipPadX, tooltipPadY));
 }
 
 juce::Font DawLookAndFeel::getLabelFont (juce::Label& label)

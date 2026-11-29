@@ -35,6 +35,10 @@ public:
     /** Label of the view-switch button, e.g. "Mixer" while the arrangement is shown. */
     void setViewButtonText (const juce::String& text) { viewButton.setButtonText (text); }
 
+    /** Tooltips naming the commands behind the buttons with their current keys (call again
+        when the user edits the key mappings). */
+    void updateShortcutTooltips (const juce::KeyPressMappingSet&);
+
     void paint (juce::Graphics&) override;
     void resized() override;
 

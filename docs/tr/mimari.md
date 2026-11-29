@@ -438,6 +438,7 @@ PluginHost (model/)                            PluginDevices (model/)
 | --- | --- |
 | `MainComponent` | Ses cihazı, motor, proje, eklenti sunucusu; dosya işlemleri; kısayollar; canlı nota yönlendirme; pattern modu; 30 Hz zamanlayıcı (ölçüler, playhead, çöp toplama) |
 | `TransportBar` | Tempo, metronom, PAT/SONG, çal/dur, konum, track ekleme |
+| `CommandToolbar` | Transport barın altındaki, komutları `MainComponent` üzerinde çalıştıran ikon düğmeleri (editör komutları son odaklanan editöre gider); tooltip'ler güncel kısayolu gösterir (`commands::getTooltip`, çizimi `DawLookAndFeel`) |
 | `SongPositionBar` | Şarkı konum çubuğu |
 | `ArrangementView` | Zaman çizelgesi: track şeritleri, clip'ler, sürükleme önizlemeleri, dosya bırakma, otomasyon şeritleri, değişken yükseklikli düzen |
 | `TrackHeader`, `TimeRuler`, `ClipPainter`, `TimelineGeometry`, `AutomationLane` | Arrangement parçaları |
