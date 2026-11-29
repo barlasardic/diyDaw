@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <tuple>
 #include <vector>
 
 namespace daw
@@ -122,6 +123,7 @@ public:
     };
 
     int tracksHeight() const { return layout.empty() ? 0 : layout.back().bottom; }
+    const std::vector<RowLayout>& getLayout() const noexcept { return layout; }
 
     int rowAtY (float y) const
     {
@@ -1120,6 +1122,174 @@ struct ArrangementView::ImportBatch
     int remaining = 0;
 };
 
+/** The whole arrangement in miniature (one thin row per track, clips in the track colour,
+    the playhead) with a frame around the visible part. Dragging the frame (or clicking outside
+    it, which centres it there first) scrolls the view in time and across tracks; the wheel
+    scrolls / zooms like over the lanes. Message thread only. */
+class ArrangementView::Overview : public juce::Component
+{
+public:
+    static constexpr int preferredHeight = 34;
+
+    explicit Overview (ArrangementView& view) : owner (view)
+    {
+        setMouseClickGrabsKeyboardFocus (false);
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+    }
+
+    /** Called ~30 Hz and after view changes: repaints only when something it shows moved. */
+    void update()
+    {
+        const auto state = std::make_tuple (owner.geometry.viewStartBeat, owner.geometry.pixelsPerBeat, owner.playheadBeat,
+                                            owner.viewport.getViewPositionY(), owner.lanes->getHeight(), totalBeats());
+        if (state != lastState)
+        {
+            lastState = state;
+            repaint();
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        const auto area = timelineArea();
+        g.fillAll (colours::panelRaised);
+        g.setColour (colours::textDim);
+        g.setFont (juce::FontOptions (11.0f));
+        g.drawText ("OVERVIEW", 10, 0, owner.headerWidth - 20, getHeight(), juce::Justification::centredLeft);
+
+        g.setColour (colours::background);
+        g.fillRect (area);
+
+        const auto total = totalBeats();
+        const auto scaleX = area.getWidth() / (float) total;
+        const auto scaleY = area.getHeight() / (float) juce::jmax (1, owner.lanes->getHeight());
+        auto& project = owner.project;
+        const auto& layout = owner.lanes->getLayout();
+
+        // Bar lines every few bars so the miniature has a sense of time.
+        const auto bar = (double) juce::jmax (1, owner.geometry.beatsPerBar);
+        auto step = bar;
+        while (step * scaleX < 24.0 && step < total)
+            step *= 2.0;
+        g.setColour (colours::outline.withAlpha (0.8f));
+        for (auto beat = step; beat < total; beat += step)
+            g.drawVerticalLine (juce::roundToInt (area.getX() + (float) beat * scaleX), area.getY(), area.getBottom());
+
+        for (int row = 0; row < project.getNumTracks() && row < (int) layout.size(); ++row)
+        {
+            const auto track = project.getTrack (row);
+            const auto top = area.getY() + (float) layout[(size_t) row].top * scaleY;
+            const auto height = juce::jmax (1.0f, (float) (layout[(size_t) row].automationTop - layout[(size_t) row].top) * scaleY - 1.0f);
+            g.setColour (Project::getTrackColour (track).withAlpha (0.85f));
+            for (const auto& clip : track)
+                if (Project::isClip (clip))
+                    g.fillRect (area.getX() + (float) Project::getClipStart (clip) * scaleX, top,
+                                juce::jmax (1.5f, (float) Project::getClipLength (clip) * scaleX), height);
+        }
+
+        g.setColour (colours::text);
+        g.fillRect (area.getX() + (float) owner.playheadBeat * scaleX, area.getY(), 1.0f, area.getHeight());
+
+        const auto frame = frameBounds();
+        g.setColour (colours::accent.withAlpha (0.12f));
+        g.fillRect (frame);
+        g.setColour (colours::accent);
+        g.drawRect (frame, 1.0f);
+    }
+
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        if (! event.mods.isLeftButtonDown())
+            return;
+        frozenTotal = totalBeats(); // keep the scale steady while dragging
+        if (! frameBounds().contains (event.position))
+            centreFrameAt (event.position);
+        dragStartBeat = owner.geometry.viewStartBeat;
+        dragStartY = owner.viewport.getViewPositionY();
+        dragging = true;
+    }
+
+    void mouseDrag (const juce::MouseEvent& event) override
+    {
+        if (! dragging)
+            return;
+        const auto area = timelineArea();
+        const auto offset = event.position - event.mouseDownPosition;
+        setView (dragStartBeat + (double) offset.x * frozenTotal / (double) area.getWidth(),
+                 dragStartY + juce::roundToInt (offset.y * (float) owner.lanes->getHeight() / area.getHeight()));
+    }
+
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        dragging = false;
+        frozenTotal = 0.0;
+        update();
+    }
+
+    void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override
+    {
+        owner.scrollOrZoom (event, wheel, false);
+    }
+
+private:
+    juce::Rectangle<float> timelineArea() const
+    {
+        return getLocalBounds().withTrimmedLeft (owner.headerWidth).reduced (2, 3).toFloat();
+    }
+
+    double visibleBeats() const { return owner.geometry.widthToBeats ((float) owner.lanes->timelineWidth()); }
+
+    /** Song length plus some room, and always the whole visible range. */
+    double totalBeats() const
+    {
+        if (frozenTotal > 0.0)
+            return frozenTotal;
+        const auto bar = (double) juce::jmax (1, owner.geometry.beatsPerBar);
+        auto end = 0.0;
+        for (int i = 0; i < owner.project.getNumTracks(); ++i)
+            for (const auto& clip : owner.project.getTrack (i))
+                if (Project::isClip (clip))
+                    end = juce::jmax (end, Project::getClipEnd (clip));
+        end = std::max ({ end + 4.0 * bar, 16.0 * bar, owner.playheadBeat + bar,
+                            owner.geometry.viewStartBeat + visibleBeats() });
+        return std::ceil (end / bar) * bar;
+    }
+
+    juce::Rectangle<float> frameBounds() const
+    {
+        const auto area = timelineArea();
+        const auto scaleX = area.getWidth() / (float) totalBeats();
+        const auto lanesHeight = (float) juce::jmax (1, owner.lanes->getHeight());
+        const auto y = area.getY() + area.getHeight() * (float) owner.viewport.getViewPositionY() / lanesHeight;
+        const auto h = area.getHeight() * juce::jmin (1.0f, (float) owner.viewport.getMaximumVisibleHeight() / lanesHeight);
+        return { area.getX() + (float) owner.geometry.viewStartBeat * scaleX, y,
+                 juce::jmax (4.0f, (float) visibleBeats() * scaleX), juce::jmax (4.0f, h) };
+    }
+
+    void centreFrameAt (juce::Point<float> point)
+    {
+        const auto area = timelineArea();
+        const auto frame = frameBounds();
+        const auto beat = (double) (point.x - area.getX()) / (double) area.getWidth() * totalBeats();
+        const auto y = (point.y - area.getY()) / area.getHeight() * (float) owner.lanes->getHeight();
+        setView (beat - visibleBeats() * 0.5,
+                 juce::roundToInt (y - frame.getHeight() / area.getHeight() * (float) owner.lanes->getHeight() * 0.5f));
+    }
+
+    void setView (double startBeat, int viewY)
+    {
+        owner.geometry.viewStartBeat = juce::jmax (0.0, startBeat);
+        owner.viewport.setViewPosition (0, juce::jmax (0, viewY));
+        owner.geometryChanged();
+    }
+
+    ArrangementView& owner;
+    double frozenTotal = 0.0, dragStartBeat = 0.0;
+    int dragStartY = 0;
+    bool dragging = false;
+    std::tuple<double, double, double, int, int, double> lastState;
+};
+
 ArrangementView::ArrangementView (Project& p)
     : project (p), state (project.getState()), ruler (geometry, project.getEngine().getTransport()),
       lanes (std::make_unique<Lanes> (*this))
@@ -1129,6 +1299,8 @@ ArrangementView::ArrangementView (Project& p)
     playheadBeat = transport.getPositionBeats();
     lastBpm = transport.getBpm();
 
+    overview = std::make_unique<Overview> (*this);
+    addAndMakeVisible (*overview);
     addAndMakeVisible (ruler);
     ruler.onZoom = [this] (float anchorX, double factor)
     {
@@ -1152,7 +1324,7 @@ ArrangementView::ArrangementView (Project& p)
     handle->onScroll = [this] (const auto& event, const auto& wheel)
     {
         scrollOrZoom (event, wheel, getLocalPoint (event.eventComponent, event.position).y
-                                     >= (float) TimeRuler::preferredHeight);
+                                     >= (float) topHeight());
     };
     addAndMakeVisible (*handle);
     headerResizeHandle = std::move (handle);
@@ -1233,6 +1405,7 @@ void ArrangementView::showAutomationForTracksWithAutomation()
 void ArrangementView::refresh()
 {
     lanes->refreshHeaders();
+    overview->update(); // vertical scrolling, playhead
     auto& transport = project.getEngine().getTransport();
     const auto oldBeat = playheadBeat;
     playheadBeat = transport.getPositionBeats();
@@ -1245,7 +1418,10 @@ void ArrangementView::refresh()
     }
 
     const auto visibleBeats = geometry.widthToBeats ((float) lanes->timelineWidth());
-    if (followPlayhead && transport.isPlaying() && visibleBeats > 0.0
+    // Follow while playing, and after a jump while stopped (stop / Home / Ctrl+arrows); just
+    // scrolling the view never moves the playhead, so it doesn't snap back.
+    const auto jumped = ! juce::exactlyEqual (oldBeat, playheadBeat);
+    if (followPlayhead && (transport.isPlaying() || jumped) && visibleBeats > 0.0
         && (playheadBeat < geometry.viewStartBeat || playheadBeat >= geometry.viewStartBeat + visibleBeats))
     {
         geometry.viewStartBeat = juce::jmax (0.0, std::floor (playheadBeat / visibleBeats) * visibleBeats);
@@ -1265,32 +1441,39 @@ void ArrangementView::paint (juce::Graphics& g)
 {
     g.fillAll (colours::background);
     g.setColour (colours::panelRaised);
-    g.fillRect (0, 0, headerWidth, TimeRuler::preferredHeight);
+    g.fillRect (0, Overview::preferredHeight, headerWidth, TimeRuler::preferredHeight);
     g.setColour (colours::textDim);
     g.setFont (juce::FontOptions (11.0f));
-    g.drawText ("TRACKS", 10, 0, headerWidth - 20, TimeRuler::preferredHeight,
+    g.drawText ("TRACKS", 10, Overview::preferredHeight, headerWidth - 20, TimeRuler::preferredHeight,
                 juce::Justification::centredLeft);
 }
 
 void ArrangementView::resized()
 {
-    viewport.setBounds (getLocalBounds().withTrimmedTop (TimeRuler::preferredHeight));
+    overview->setBounds (getLocalBounds().withHeight (Overview::preferredHeight));
+    viewport.setBounds (getLocalBounds().withTrimmedTop (topHeight()));
     lanes->resized();
     const auto height = juce::jmax (viewport.getMaximumVisibleHeight(),
                                    lanes->tracksHeight() + Project::defaultTrackHeight);
     // Showing/hiding the scrollbar changes the available width.
     lanes->setSize (viewport.getWidth(), height);
     lanes->setSize (viewport.getMaximumVisibleWidth(), height);
-    ruler.setBounds (headerWidth, 0, lanes->timelineWidth(), TimeRuler::preferredHeight);
-    headerResizeHandle->setBounds (headerWidth - 2, 0, 5, getHeight());
+    ruler.setBounds (headerWidth, Overview::preferredHeight, lanes->timelineWidth(), TimeRuler::preferredHeight);
+    headerResizeHandle->setBounds (headerWidth - 2, Overview::preferredHeight, 5, getHeight() - Overview::preferredHeight);
     headerResizeHandle->toFront (false);
     geometryChanged();
+}
+
+int ArrangementView::topHeight() const
+{
+    return Overview::preferredHeight + TimeRuler::preferredHeight;
 }
 
 void ArrangementView::geometryChanged()
 {
     ruler.repaint();
     lanes->repaint();
+    overview->update();
 }
 
 void ArrangementView::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
@@ -1413,6 +1596,7 @@ void ArrangementView::modelChanged (bool tracksChanged)
     }
     lanes->refreshAutomation();
     lanes->repaint();
+    overview->repaint(); // clips changed
 }
 
 void ArrangementView::valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier& property)

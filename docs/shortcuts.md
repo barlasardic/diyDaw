@@ -77,6 +77,7 @@ explanations, see the [user guide](user-guide.md).
 | **Wheel** | Scroll vertically if tracks do not fit, otherwise scroll in time |
 | **Shift + wheel** | Scroll in time |
 | Click empty space | Move the playhead, clear clip selection, select the track |
+| Drag the frame in the overview strip (top) | Scroll the arrangement in time and across tracks; click outside the frame to jump there |
 | Click a clip | Select the clip |
 | **Shift** / **Ctrl** + click a clip | Add to / remove from the selection |
 | Drag from empty space | Selection rectangle (the click also moves the playhead) |

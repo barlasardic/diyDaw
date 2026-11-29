@@ -14,8 +14,9 @@
 namespace daw
 {
 
-/** Ableton-style arrangement: ruler on top, one lane per track (header on the left,
-    clips on the right), playhead line across all lanes.
+/** Ableton-style arrangement: an overview strip on top (the whole song in miniature with a
+    draggable frame showing the visible part), the ruler, one lane per track (header on the
+    left, clips on the right), playhead line across all lanes.
 
     See AGENTS.md "Arrangement view" for the interaction spec.
 
@@ -73,9 +74,11 @@ public:
 
 private:
     class Lanes;
+    class Overview;
     struct ImportBatch;
 
     void geometryChanged();
+    int topHeight() const;         // overview + ruler
     void zoomBy (double factor);   // around the playhead when visible, else the view centre
     void zoomToFit();              // the whole song
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
@@ -95,6 +98,7 @@ private:
     TimeRuler ruler;
     juce::Viewport viewport;
     std::unique_ptr<Lanes> lanes;
+    std::unique_ptr<Overview> overview;
     std::unique_ptr<juce::Component> headerResizeHandle;
     double playheadBeat = 0.0;
     juce::ValueTree selectedTrack;

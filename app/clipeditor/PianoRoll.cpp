@@ -218,7 +218,18 @@ void PianoRoll::refresh()
         }
     }
 
-    if (oldMeter != geometry.beatsPerBar)
+    // Follow: page the view when the playhead leaves it, while playing or after a jump
+    // (loop wrap, stop, Home); scrolling by hand doesn't move the playhead, so it isn't undone.
+    const auto visibleBeats = geometry.widthToBeats (gridBounds().getWidth());
+    if (followPlayhead && playheadBeat >= 0.0 && visibleBeats > 0.0 && drag.mode == DragMode::none
+        && (transport.isPlaying() || ! juce::exactlyEqual (oldBeat, playheadBeat))
+        && (playheadBeat < geometry.viewStartBeat || playheadBeat >= geometry.viewStartBeat + visibleBeats))
+    {
+        geometry.viewStartBeat = juce::jmax (0.0, std::floor (playheadBeat / visibleBeats) * visibleBeats);
+        needsFit = false;
+        repaint();
+    }
+    else if (oldMeter != geometry.beatsPerBar)
         repaint();
     else if (! juce::exactlyEqual (oldBeat, playheadBeat))
     {

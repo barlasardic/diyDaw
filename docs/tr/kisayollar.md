@@ -77,6 +77,7 @@ bu listeye döndürür. Ayrıntılı açıklamalar için
 | **Tekerlek** | Dikey kaydırma (track'ler sığmıyorsa) ya da zamanda kaydırma |
 | **Shift + tekerlek** | Zamanda kaydırma |
 | Boş alana tıklama | Playhead'i taşı, seçimi kaldır, track'i seç |
+| Üstteki overview şeridinde çerçeveyi sürükleme | Arrangement'ı zamanda ve track'ler arasında kaydır; çerçevenin dışına tıklayınca oraya atlar |
 | Clip'e tıklama | Clip'i seç |
 | **Shift** / **Ctrl** + clip'e tıklama | Seçime ekle / çıkar |
 | Boş alandan sürükleme | Seçim dikdörtgeni (tıklama playhead'i de taşır) |

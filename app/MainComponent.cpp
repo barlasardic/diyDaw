@@ -1021,7 +1021,10 @@ bool MainComponent::perform (const InvocationInfo& invocation)
             saveLayout();
             break;
         case commands::toggleFullScreen:  this->toggleFullScreen(); break;
-        case commands::toggleFollow:      arrangement.setFollowPlayhead (! arrangement.isFollowingPlayhead()); break;
+        case commands::toggleFollow:
+            arrangement.setFollowPlayhead (! arrangement.isFollowingPlayhead());
+            detail.getPianoRoll().setFollowPlayhead (arrangement.isFollowingPlayhead());
+            break;
 
         case commands::addAudioTrack:     addTrack(); break;
         case commands::addMidiTrack:      this->addMidiTrack(); break;

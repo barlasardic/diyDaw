@@ -68,6 +68,9 @@ public:
     void setKeyboardWidth (int newWidth);
     int getKeyboardWidth() const noexcept { return keyboardWidth; }
 
+    /** While playing (or after a jump), page the view to keep the playhead visible. */
+    void setFollowPlayhead (bool shouldFollow) noexcept { followPlayhead = shouldFollow; }
+
     /** Called after the user changed the row height or keyboard width. */
     std::function<void()> onLayoutChanged;
 
@@ -177,6 +180,7 @@ private:
     double playheadBeat = -1.0;
     int previewPitch = -1;
     bool needsFit = true;
+    bool followPlayhead = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PianoRoll)
 };
