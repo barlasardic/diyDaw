@@ -16,32 +16,59 @@ Engine::Engine()
 
 int Engine::addTrack()
 {
-    const auto index = numTracks.load();
-    if (index >= maxTracks)
-        return -1;
+    for (int index = 0; index < maxTracks; ++index)
+        if (claimTrack (index))
+            return index;
 
-    numTracks.store (index + 1);
-    return index;
+    return -1;
+}
+
+bool Engine::claimTrack (int index)
+{
+    if (index < 0 || index >= maxTracks || occupied[(size_t) index].load())
+        return false;
+
+    occupied[(size_t) index].store (true);
+    numTracks.store (juce::jmax (numTracks.load(), index + 1));
+    return true;
+}
+
+void Engine::releaseTrack (int index)
+{
+    if (index < 0 || index >= maxTracks)
+        return;
+
+    occupied[(size_t) index].store (false);
+    auto& t = *tracks[(size_t) index];
+    t.setClips (std::make_unique<ClipList>());
+    t.setGainDb (0.0f);
+    t.setPan (0.0f);
+    t.setMute (false);
+    t.setSolo (false);
+    t.setInstrumentEnabled (false);
+    t.setEffects (std::make_unique<EffectChain>());
+    t.setAutomation (std::make_unique<AutomationList>());
+    t.setPluginInstrument (nullptr);
+    t.getDrumRack().setKit (std::make_unique<DrumRack::Kit>());
+    t.setName ("Audio");
+    slotGeneration[(size_t) index].fetch_add (1);
+
+    if (isolatedTrack.load() == index)
+        isolatedTrack.store (-1);
+
+    auto end = numTracks.load();
+    while (end > 0 && ! occupied[(size_t) (end - 1)].load())
+        --end;
+    numTracks.store (end);
 }
 
 void Engine::resetTracks()
 {
-    numTracks.store (0);
-    masterEffects.publish (std::make_unique<EffectChain>());
+    for (int i = 0; i < maxTracks; ++i)
+        releaseTrack (i);
 
-    for (auto& t : tracks)
-    {
-        t->setClips (std::make_unique<ClipList>());
-        t->setGainDb (0.0f);
-        t->setPan (0.0f);
-        t->setMute (false);
-        t->setSolo (false);
-        t->setInstrumentEnabled (false);
-        t->setEffects (std::make_unique<EffectChain>());
-        t->setAutomation (std::make_unique<AutomationList>());
-        t->setPluginInstrument (nullptr);
-        t->setName ("Audio");
-    }
+    isolatedTrack.store (-1);
+    masterEffects.publish (std::make_unique<EffectChain>());
 }
 
 void Engine::collectGarbage()
@@ -100,11 +127,23 @@ void Engine::renderBlock (juce::AudioBuffer<float>& out, int startSample, const 
 
     bool anySolo = false;
     for (int i = 0; i < activeTracks; ++i)
-        anySolo = anySolo || tracks[(size_t) i]->isSoloed();
+        anySolo = anySolo || (occupied[(size_t) i].load() && tracks[(size_t) i]->isSoloed());
 
     for (int i = 0; i < activeTracks; ++i)
-        if (isolated < 0 || isolated == i)
+    {
+        // A slot may be released and reclaimed between callbacks with the same instrument
+        // type. Reset its old voices on the audio thread even in that case.
+        const auto generation = slotGeneration[(size_t) i].load();
+        if (renderedGeneration[(size_t) i] != generation)
+        {
+            tracks[(size_t) i]->getSynth().reset();
+            tracks[(size_t) i]->getDrumRack().reset();
+            renderedGeneration[(size_t) i] = generation;
+        }
+
+        if (occupied[(size_t) i].load() && (isolated < 0 || isolated == i))
             tracks[(size_t) i]->process (bus, block, anySolo && isolated < 0);
+    }
 
     if (auto* chain = masterEffects.acquire())
         for (auto& e : chain->effects)

@@ -66,6 +66,7 @@ if(DAW_BUILD_TESTS)
         tests/TransportTests.cpp
         tests/MetronomeTests.cpp
         tests/TrackTests.cpp
+        tests/TrackEditTests.cpp
         tests/ProjectTests.cpp
         tests/PersistenceTests.cpp
         tests/ExportTests.cpp
@@ -105,6 +106,8 @@ if(DAW_BUILD_APP)
     target_sources(DiyDaw PRIVATE
         app/Main.cpp
         app/MainComponent.cpp
+        app/Commands.cpp
+        app/PreferencesPanel.cpp
         app/plugins/PluginManager.cpp
         app/plugins/PluginWindows.cpp
         app/ExportDialog.cpp

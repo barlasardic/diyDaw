@@ -190,6 +190,17 @@ public:
     /** Returns the new TRACK, or an invalid tree if the engine's track pool is full.
         A MIDI track gets a synth DEVICE with default parameters. */
     juce::ValueTree addTrack (const juce::String& name = {}, TrackKind kind = TrackKind::audio);
+    /** Message thread, undoable: removes a track and frees its engine slot. Undo restores
+        clips, devices (including plugin state), automation and mixer settings. */
+    void deleteTrack (juce::ValueTree track);
+
+    /** Message thread, undoable: inserts a full copy immediately after track, named
+        "<name> copy", with a fresh slot and device uids (automation targets remapped).
+        Returns invalid if track is not in this project or the engine pool is full. */
+    juce::ValueTree duplicateTrack (juce::ValueTree track);
+
+    /** Message thread, undoable: moves among tracks, clamped to their range; MASTER stays last. */
+    void moveTrack (juce::ValueTree track, int newIndex);
     static bool isMidiTrack (const juce::ValueTree& track) { return track[ids::kind].toString() == "midi"; }
     int getNumTracks() const;
     juce::ValueTree getTrack (int index) const;
@@ -321,6 +332,17 @@ public:
     /** Moves a clip (possibly to another track of the same kind); overwrites whatever it lands on. */
     void moveClip (juce::ValueTree clip, juce::ValueTree toTrack, double newStartBeat);
 
+    /** Message thread, undoable: moves clips together by trackDelta (offset in track index) and
+        beatDelta, keeping each clip's ValueTree identity and their relative layout; overwrites
+        non-moving clips they land on (like moveClip). Returns false and changes nothing when a
+        clip would start before beat 0, leave the track range or land on a track of the other
+        kind. Invalid trees, clips not in the project and duplicates are ignored. */
+    bool moveClips (const juce::Array<juce::ValueTree>& clips, int trackDelta, double beatDelta);
+
+    /** Message thread, undoable: pastes a CLIP copy (including a parentless clipboard tree),
+        overwriting its destination. Returns invalid for bad input or a track-kind mismatch. */
+    juce::ValueTree pasteClip (juce::ValueTree track, const juce::ValueTree& clip, double startBeat);
+
     /** Moves the left edge, keeping the right edge and the audio under it in place. */
     void trimClipStart (juce::ValueTree clip, double newStartBeat);
 
@@ -389,7 +411,8 @@ private:
     void syncDevice (const juce::ValueTree& track);
     void syncEffects (const juce::ValueTree& track);
     void syncAutomation (const juce::ValueTree& track);
-    int nextDeviceUid() const;
+    int nextDeviceUid();
+    int lastDeviceUid = 0; // message thread: never recycle uids held by undo actions
     static juce::ValueTree findDeviceByUid (const juce::ValueTree& track, int deviceUid);
     void valueTreeChildOrderChanged (juce::ValueTree& parent, int oldIndex, int newIndex) override;
     static juce::ValueTree makeDevice (const juce::String& type = "synth");

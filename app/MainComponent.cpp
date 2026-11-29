@@ -33,7 +33,7 @@ MainComponent::MainComponent (PluginHost::FormatSetup formats) : pluginHost (std
     transportBar.onAddTrack = [this] { addTrack(); };
     transportBar.onAddMidiTrack = [this] { addMidiTrack(); };
     transportBar.onAddDrumTrack = [this] { addDrumTrack(); };
-    transportBar.onAudioSettings = [this] { showAudioSettings(); };
+    transportBar.onAudioSettings = [this] { showPreferences (PreferencesPanel::Page::audio); };
     transportBar.onToggleView = [this] { setShowingMixer (! showingMixer); };
     addAndMakeVisible (transportBar);
 
@@ -81,6 +81,20 @@ MainComponent::MainComponent (PluginHost::FormatSetup formats) : pluginHost (std
     }
 
     detail.getPianoRoll().onLayoutChanged = [this] { saveLayout(); };
+
+    // ---- keyboard shortcuts -------------------------------------------------------------
+    jassert (commands::findDefaultKeyConflicts().isEmpty());
+    commandManager.registerAllCommandsForTarget (this);
+    if (auto* s = appSettings.getUserSettings())
+        if (const auto xml = s->getXmlValue ("keyMappings"))
+            commandManager.getKeyMappings()->restoreFromXml (*xml);
+    commandManager.getKeyMappings()->addChangeListener (this);
+    // The editors check the mappings right after their own keyPressed, before a parent
+    // viewport can take arrow / page keys for scrolling.
+    arrangement.getLanesComponent().addKeyListener (commandManager.getKeyMappings());
+    detail.getPianoRoll().addKeyListener (commandManager.getKeyMappings());
+    lastEditor = &arrangement.getCommandTarget();
+    juce::Desktop::getInstance().addFocusChangeListener (this);
 
     arrangement.onHeaderWidthChanged = [this] (int) { saveLayout(); };
 
@@ -145,6 +159,12 @@ MainComponent::MainComponent (PluginHost::FormatSetup formats) : pluginHost (std
 MainComponent::~MainComponent()
 {
     stopTimer();
+    juce::Desktop::getInstance().removeFocusChangeListener (this);
+    commandManager.getKeyMappings()->removeChangeListener (this);
+    arrangement.getLanesComponent().removeKeyListener (commandManager.getKeyMappings());
+    detail.getPianoRoll().removeKeyListener (commandManager.getKeyMappings());
+    if (preferencesWindow != nullptr)
+        delete preferencesWindow.getComponent();
     pluginWindows.closeAll();
     if (pluginManagerWindow != nullptr)
         delete pluginManagerWindow.getComponent();
@@ -340,6 +360,9 @@ void MainComponent::selectTrack (juce::ValueTree track)
     heldKeys.clear();
 
     selectedTrack = track;
+    arrangement.setSelectedTrack (track);
+    for (auto& strip : strips)
+        strip->setSelected (strip->getTrack() == track);
     liveTrackIndex.store (Project::isMidiTrack (track) ? (int) track[ids::engineIndex] : -1);
     detail.showTrack (track);
 }
@@ -454,6 +477,8 @@ void MainComponent::syncStrips()
         else
         {
             auto strip = std::make_unique<TrackStrip> (project, track);
+            strip->onClicked = [this, track] { selectTrack (track); };
+            strip->setSelected (track == selectedTrack);
             stripHolder.addAndMakeVisible (*strip);
             updated.push_back (std::move (strip));
         }
@@ -649,21 +674,35 @@ void MainComponent::requestQuit (std::function<void()> quit)
 
 void MainComponent::showFileMenu()
 {
-    const auto cmd = juce::String ("Ctrl+");
+    auto* cm = &commandManager;
+    const auto addItems = [cm] (juce::PopupMenu& menu, std::initializer_list<int> ids)
+    {
+        for (const auto id : ids)
+            if (id == 0)
+                menu.addSeparator();
+            else
+                menu.addCommandItem (cm, id);
+    };
 
     juce::PopupMenu menu;
-    menu.addItem ("New Project\t" + cmd + "N", [this] { newProject(); });
-    menu.addItem ("Open...\t" + cmd + "O", [this] { openProject(); });
-    menu.addSeparator();
-    menu.addItem ("Save\t" + cmd + "S", [this] { saveProject(); });
-    menu.addItem ("Save As...\t" + cmd + "Shift+S", [this] { saveProjectAs(); });
-    menu.addSeparator();
-    menu.addItem ("Export Audio...\t" + cmd + "Shift+R", exportJob == nullptr, false, [this] { showExportDialog(); });
-
-    menu.addSeparator();
+    addItems (menu, { commands::newProject, commands::openProject, 0, commands::saveProject, commands::saveProjectAs, 0, commands::exportAudio, 0 });
     menu.addItem ("Plugins...", [this] { showPluginManager(); });
     if (pluginHost.getKnownPlugins().getNumTypes() == 0)
         menu.addItem ("No plugins yet - open Plugins... and press Scan", false, false, [] {});
+    addItems (menu, { commands::showPreferences, commands::showShortcuts, 0 });
+
+    juce::PopupMenu edit, view, tracks, transport;
+    addItems (edit, { commands::undo, commands::redo, 0, commands::cut, commands::copy, commands::paste, commands::duplicate, commands::deleteSelection, 0, commands::selectAll, commands::deselectAll, 0,
+                      commands::splitAtPlayhead, commands::toggleClipLoop });
+    addItems (view, { commands::showArrangement, commands::showMixer, commands::showDevices, commands::showPianoRoll, commands::toggleDetailPanel, commands::toggleFullScreen, 0,
+                      commands::zoomIn, commands::zoomOut, commands::zoomToFit, commands::toggleFollow });
+    addItems (tracks, { commands::addAudioTrack, commands::addMidiTrack, commands::addDrumTrack, 0, commands::selectPreviousTrack, commands::selectNextTrack,
+                        commands::moveTrackUp, commands::moveTrackDown, 0, commands::duplicateTrack, commands::renameTrack, commands::muteTrack, commands::soloTrack, 0, commands::deleteTrack });
+    addItems (transport, { commands::playStop, commands::goToStart, commands::goToEnd, commands::playheadBack, commands::playheadForward, 0, commands::togglePatternMode });
+    menu.addSubMenu ("Edit", edit);
+    menu.addSubMenu ("View", view);
+    menu.addSubMenu ("Track", tracks);
+    menu.addSubMenu ("Transport", transport);
 
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (transportBar.getFileButton()));
 }
@@ -802,90 +841,283 @@ void MainComponent::setShowingMixer (bool shouldShowMixer)
     transportBar.setViewButtonText (showingMixer ? "Arrangement" : "Mixer");
 }
 
-void MainComponent::showAudioSettings()
+std::unique_ptr<PreferencesPanel> MainComponent::createPreferencesPanel (PreferencesPanel::Page page)
 {
-    auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (deviceManager, 0, 0, 2, 2,
-                                                                         false, false, true, false);
-    selector->setSize (520, 420);
+    return std::make_unique<PreferencesPanel> (deviceManager, *commandManager.getKeyMappings(), page);
+}
+
+void MainComponent::showPreferences (PreferencesPanel::Page page)
+{
+    if (preferencesWindow != nullptr)
+    {
+        if (auto* panel = dynamic_cast<PreferencesPanel*> (preferencesWindow->getContentComponent()))
+            panel->showPage (page);
+        preferencesWindow->toFront (true);
+        return;
+    }
 
     juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned (selector.release());
-    options.dialogTitle = "Audio Settings";
+    options.content.setOwned (createPreferencesPanel (page).release());
+    options.dialogTitle = "Preferences";
     options.dialogBackgroundColour = colours::panel;
+    options.componentToCentreAround = this;
     options.escapeKeyTriggersCloseButton = true;
     options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.launchAsync();
+    options.resizable = true;
+    preferencesWindow = options.launchAsync();
+    if (preferencesWindow != nullptr)
+        preferencesWindow->setResizeLimits (520, 420, 1600, 1400);
 }
 
 bool MainComponent::keyPressed (const juce::KeyPress& key)
 {
-    const auto mods = key.getModifiers();
-
-    if (key == juce::KeyPress::spaceKey)
-    {
-        engine.getTransport().isPlaying() ? engine.getTransport().stop() : play();
+    // Mapped shortcuts first (a user may map a plain letter), then the computer MIDI keyboard.
+    if (commandManager.getKeyMappings()->keyPressed (key, this))
         return true;
-    }
-
-    if (key == juce::KeyPress::tabKey && mods.isShiftDown())
-    {
-        detail.setTab (detail.getTab() == DetailView::Tab::clip ? DetailView::Tab::device : DetailView::Tab::clip);
-        return true;
-    }
-
-    if (key == juce::KeyPress::tabKey)
-    {
-        setShowingMixer (! showingMixer);
-        return true;
-    }
-
-    if (mods.isCommandDown() && key.getKeyCode() == 'Z')
-    {
-        mods.isShiftDown() ? project.redo() : project.undo();
-        return true;
-    }
-
-    if (mods.isCommandDown() && key.getKeyCode() == 'Y')
-    {
-        project.redo();
-        return true;
-    }
-
-    if (mods.isCommandDown() && key.getKeyCode() == 'T')
-    {
-        if (mods.isAltDown())
-            addDrumTrack();
-        else
-            mods.isShiftDown() ? addMidiTrack() : addTrack();
-        return true;
-    }
-
-    if (mods.isCommandDown() && key.getKeyCode() == 'S')
-    {
-        mods.isShiftDown() ? saveProjectAs() : saveProject();
-        return true;
-    }
-
-    if (mods.isCommandDown() && mods.isShiftDown() && key.getKeyCode() == 'R')
-    {
-        showExportDialog();
-        return true;
-    }
-
-    if (mods.isCommandDown() && key.getKeyCode() == 'O')
-    {
-        openProject();
-        return true;
-    }
-
-    if (mods.isCommandDown() && key.getKeyCode() == 'N')
-    {
-        newProject();
-        return true;
-    }
-
     return handleComputerKeyboard (key);
+}
+
+// ---- commands -------------------------------------------------------------------------
+
+void MainComponent::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (auto* s = appSettings.getUserSettings())
+    {
+        // Only the differences from the defaults, so new default keys reach existing users.
+        if (const auto xml = commandManager.getKeyMappings()->createXml (true))
+            s->setValue ("keyMappings", xml.get());
+        s->saveIfNeeded();
+    }
+}
+
+void MainComponent::globalFocusChanged (juce::Component* focused)
+{
+    if (focused == nullptr)
+        return;
+    auto& lanes = arrangement.getLanesComponent();
+    auto& pianoRoll = detail.getPianoRoll();
+    if (focused == &lanes || lanes.isParentOf (focused))
+        lastEditor = &arrangement.getCommandTarget();
+    else if (focused == &pianoRoll || pianoRoll.isParentOf (focused))
+        lastEditor = &pianoRoll;
+}
+
+juce::ApplicationCommandTarget* MainComponent::editorFor (juce::CommandID id)
+{
+    for (auto* target : { lastEditor, static_cast<juce::ApplicationCommandTarget*> (&arrangement.getCommandTarget()) })
+    {
+        auto* component = dynamic_cast<juce::Component*> (target);
+        if (component == nullptr || ! component->isShowing())
+            continue;
+        juce::Array<juce::CommandID> ids;
+        target->getAllCommands (ids);
+        if (ids.contains (id))
+            return target;
+    }
+    return nullptr;
+}
+
+void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
+{
+    ids.addArray (commands::getAll());
+}
+
+void MainComponent::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
+{
+    if (commands::isEditorCommand (id))
+    {
+        if (auto* editor = editorFor (id))
+            editor->getCommandInfo (id, info);
+        else
+        {
+            commands::getInfo (id, info);
+            info.setActive (false);
+        }
+        return;
+    }
+
+    commands::getInfo (id, info);
+    const auto trackIndex = project.indexOfTrack (selectedTrack);
+    const auto hasTrack = trackIndex >= 0;
+    switch (id)
+    {
+        case commands::undo:              info.setActive (project.getUndoManager().canUndo()); break;
+        case commands::redo:              info.setActive (project.getUndoManager().canRedo()); break;
+        case commands::exportAudio:       info.setActive (exportJob == nullptr); break;
+        case commands::togglePatternMode: info.setTicked (patternMode); break;
+        case commands::showArrangement:   info.setTicked (! showingMixer); break;
+        case commands::showMixer:         info.setTicked (showingMixer); break;
+        case commands::toggleDetailPanel: info.setTicked (! detailCollapsed); break;
+        case commands::toggleFollow:      info.setTicked (arrangement.isFollowingPlayhead()); break;
+        case commands::toggleFullScreen:  info.setTicked (juce::Desktop::getInstance().getKioskModeComponent() != nullptr); break;
+        case commands::selectPreviousTrack: info.setActive (project.getNumTracks() > 0 && trackIndex != 0); break;
+        case commands::selectNextTrack:   info.setActive (project.getNumTracks() > 0 && trackIndex < project.getNumTracks() - 1); break;
+        case commands::moveTrackUp:       info.setActive (trackIndex > 0); break;
+        case commands::moveTrackDown:     info.setActive (hasTrack && trackIndex < project.getNumTracks() - 1); break;
+        case commands::duplicateTrack:
+        case commands::deleteTrack:
+        case commands::renameTrack:       info.setActive (hasTrack); break;
+        case commands::muteTrack:         info.setActive (hasTrack); info.setTicked (hasTrack && Project::isTrackMuted (selectedTrack)); break;
+        case commands::soloTrack:         info.setActive (hasTrack); info.setTicked (hasTrack && Project::isTrackSoloed (selectedTrack)); break;
+        default: break;
+    }
+}
+
+bool MainComponent::perform (const InvocationInfo& invocation)
+{
+    const auto id = invocation.commandID;
+    if (commands::isEditorCommand (id))
+    {
+        auto* editor = editorFor (id);
+        return editor != nullptr && editor->perform (invocation);
+    }
+
+    auto& transport = engine.getTransport();
+    switch (id)
+    {
+        case commands::playStop:          transport.isPlaying() ? transport.stop() : play(); break;
+        case commands::goToStart:
+            if (const auto clip = getPatternClip(); patternMode && clip.isValid())
+                transport.setPositionBeats (Project::getClipStart (clip));
+            else
+                transport.setPositionBeats (0.0);
+            break;
+        case commands::goToEnd:           transport.setPositionBeats (ProjectRenderer::getProjectEndBeat (project)); break;
+        case commands::playheadBack:      movePlayheadByBars (-1); break;
+        case commands::playheadForward:   movePlayheadByBars (1); break;
+        case commands::togglePatternMode: setPatternMode (! patternMode); break;
+
+        case commands::newProject:        this->newProject(); break;
+        case commands::openProject:       this->openProject(); break;
+        case commands::saveProject:       this->saveProject(); break;
+        case commands::saveProjectAs:     this->saveProjectAs(); break;
+        case commands::exportAudio:       showExportDialog(); break;
+        case commands::showPreferences:   this->showPreferences (PreferencesPanel::Page::audio); break;
+        case commands::showShortcuts:     this->showPreferences (PreferencesPanel::Page::shortcuts); break;
+
+        case commands::undo:              project.undo(); break;
+        case commands::redo:              project.redo(); break;
+
+        case commands::showArrangement:   setShowingMixer (false); break;
+        case commands::showMixer:         setShowingMixer (true); break;
+        case commands::toggleMixer:       setShowingMixer (! showingMixer); break;
+        case commands::showDevices:
+            showDetailPanel();
+            detail.setTab (DetailView::Tab::device);
+            break;
+        case commands::showPianoRoll:
+            showDetailPanel();
+            if (Project::isMidiClip (lastSelectedMidiClip) && project.indexOfTrack (lastSelectedMidiClip.getParent()) >= 0)
+                detail.showClip (lastSelectedMidiClip);
+            else
+                detail.setTab (DetailView::Tab::clip);
+            break;
+        case commands::toggleDetailTab:
+            detail.setTab (detail.getTab() == DetailView::Tab::clip ? DetailView::Tab::device : DetailView::Tab::clip);
+            break;
+        case commands::toggleDetailPanel:
+            detailCollapsed = ! detailCollapsed;
+            resized();
+            saveLayout();
+            break;
+        case commands::toggleFullScreen:  this->toggleFullScreen(); break;
+        case commands::toggleFollow:      arrangement.setFollowPlayhead (! arrangement.isFollowingPlayhead()); break;
+
+        case commands::addAudioTrack:     addTrack(); break;
+        case commands::addMidiTrack:      this->addMidiTrack(); break;
+        case commands::addDrumTrack:      this->addDrumTrack(); break;
+        case commands::selectPreviousTrack: selectTrackAtOffset (-1); break;
+        case commands::selectNextTrack:   selectTrackAtOffset (1); break;
+        case commands::moveTrackUp:       moveSelectedTrack (-1); break;
+        case commands::moveTrackDown:     moveSelectedTrack (1); break;
+        case commands::duplicateTrack:    duplicateSelectedTrack(); break;
+        case commands::deleteTrack:       deleteSelectedTrack(); break;
+        case commands::renameTrack:
+            setShowingMixer (false);
+            arrangement.startRenamingTrack (selectedTrack);
+            break;
+        case commands::muteTrack:
+            project.beginTransaction ("Toggle Track Activator");
+            project.setTrackMute (selectedTrack, ! Project::isTrackMuted (selectedTrack));
+            break;
+        case commands::soloTrack:
+            project.beginTransaction ("Toggle Solo");
+            project.setTrackSolo (selectedTrack, ! Project::isTrackSoloed (selectedTrack));
+            break;
+        default: return false;
+    }
+    return true;
+}
+
+void MainComponent::movePlayheadByBars (int bars)
+{
+    auto& transport = engine.getTransport();
+    const auto barLength = (double) juce::jmax (1, transport.getBeatsPerBar());
+    const auto bar = transport.getPositionBeats() / barLength;
+    // From inside a bar, "back" goes to its start; from a bar line, to the previous one.
+    const auto target = bars < 0 ? std::ceil (bar - 1.0e-6) + bars : std::floor (bar + 1.0e-6) + bars;
+    transport.setPositionBeats (juce::jmax (0.0, target * barLength));
+}
+
+void MainComponent::showDetailPanel()
+{
+    if (detailCollapsed)
+    {
+        detailCollapsed = false;
+        resized();
+        saveLayout();
+    }
+}
+
+void MainComponent::selectTrackAtOffset (int offset)
+{
+    const auto count = project.getNumTracks();
+    if (count == 0)
+        return;
+    const auto index = project.indexOfTrack (selectedTrack);
+    const auto target = index < 0 ? (offset > 0 ? 0 : count - 1) : juce::jlimit (0, count - 1, index + offset);
+    selectTrack (project.getTrack (target));
+}
+
+void MainComponent::moveSelectedTrack (int offset)
+{
+    const auto index = project.indexOfTrack (selectedTrack);
+    if (index < 0)
+        return;
+    project.beginTransaction ("Move track");
+    project.moveTrack (selectedTrack, index + offset);
+    arrangement.setSelectedTrack (selectedTrack); // keep it in view
+}
+
+void MainComponent::duplicateSelectedTrack()
+{
+    if (project.indexOfTrack (selectedTrack) < 0)
+        return;
+    project.beginTransaction ("Duplicate track");
+    if (const auto copy = project.duplicateTrack (selectedTrack); copy.isValid())
+        selectTrack (copy);
+    else
+        showError ("Duplicate track", "All " + juce::String (Engine::maxTracks) + " tracks are in use.");
+}
+
+void MainComponent::deleteSelectedTrack()
+{
+    const auto index = project.indexOfTrack (selectedTrack);
+    if (index < 0)
+        return;
+    project.beginTransaction ("Delete track");
+    project.deleteTrack (selectedTrack);
+    const auto count = project.getNumTracks();
+    selectTrack (count > 0 ? project.getTrack (juce::jmin (index, count - 1)) : juce::ValueTree());
+}
+
+void MainComponent::toggleFullScreen()
+{
+    auto& desktop = juce::Desktop::getInstance();
+    if (desktop.getKioskModeComponent() != nullptr)
+        desktop.setKioskModeComponent (nullptr, false);
+    else if (auto* window = getTopLevelComponent(); window != nullptr && window != this)
+        desktop.setKioskModeComponent (window, false);
 }
 
 juce::File MainComponent::getSettingsFolder()

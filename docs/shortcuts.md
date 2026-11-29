@@ -2,7 +2,9 @@
 
 # diyDaw Shortcuts
 
-All keyboard and mouse shortcuts. “Ctrl” means the Control key on Linux. For detailed
+All keyboard and mouse shortcuts. “Ctrl” means the Control key on Linux. The keys are FL Studio-style
+defaults: change them in **File → Preferences… → Shortcuts** (F10), where “reset to defaults”
+restores this list. For detailed
 explanations, see the [user guide](user-guide.md).
 
 ## General
@@ -10,18 +12,46 @@ explanations, see the [user guide](user-guide.md).
 | Shortcut | Action |
 | --- | --- |
 | **Space** | Play / stop |
-| **Tab** | Arrangement ↔ Mixer |
-| **Shift+Tab** | Switch the bottom panel between Clip ↔ Device |
-| **Ctrl+Z** | Undo |
+| **Ctrl+Z** / **Ctrl+Alt+Z** | Undo |
 | **Ctrl+Shift+Z** / **Ctrl+Y** | Redo |
 | **Ctrl+N** | New project |
 | **Ctrl+O** | Open project |
 | **Ctrl+S** | Save |
 | **Ctrl+Shift+S** | Save as |
-| **Ctrl+Shift+R** | Export audio |
+| **Ctrl+R** | Export audio |
+| **F10** | Preferences (audio settings, keyboard shortcuts) |
+
+## Windows and panels
+
+| Shortcut | Action |
+| --- | --- |
+| **F5** | Show the arrangement |
+| **F9** | Show the mixer |
+| **Tab** | Arrangement ↔ Mixer |
+| **F6** | Bottom panel: Device tab of the selected track |
+| **F7** | Bottom panel: piano roll of the last selected MIDI clip |
+| **Shift+Tab** | Switch the bottom panel between Clip ↔ Device |
+| **F12** | Show / hide the bottom panel |
+| **F11** | Full screen |
+| **PageUp** / **Ctrl+=** / **Num +** | Zoom in (arrangement or piano roll, whichever has focus) |
+| **PageDown** / **Ctrl+-** / **Num −** | Zoom out |
+| **Ctrl+0** | Zoom to fit (whole song / whole clip) |
+| **Ctrl+Shift+F** | Follow the playhead on / off |
+
+## Tracks (selected track)
+
+| Shortcut | Action |
+| --- | --- |
 | **Ctrl+T** | New audio track |
 | **Ctrl+Shift+T** | New MIDI track with synth |
 | **Ctrl+Alt+T** | New drum track with drum rack |
+| **Alt+↑** / **Alt+↓** | Select the previous / next track |
+| **Ctrl+Alt+↑** / **Ctrl+Alt+↓** | Move the track up / down |
+| **Ctrl+Shift+B** | Duplicate the track (clips, devices, automation) |
+| **Ctrl+Delete** | Delete the track (undoable) |
+| **F2** | Rename the track |
+| **Ctrl+M** | Mute / unmute |
+| **Alt+S** | Solo / unsolo |
 
 ## Transport and position
 
@@ -33,7 +63,9 @@ explanations, see the [user guide](user-guide.md).
 | Double-click the BPM box | Reset to 120 BPM |
 | Click / drag the position bar | Jump to a position / scrub (snaps to sixteenth notes) |
 | … + **Alt** | Move freely without snapping |
-| **PAT** / **SONG** | Pattern mode / Song mode |
+| **PAT** / **SONG** / **Ctrl+L** | Pattern mode / Song mode |
+| **Home** / **End** | Go to the start (of the pattern) / the end of the song |
+| **Ctrl+←** / **Ctrl+→** | Playhead one bar back / forward |
 
 ## Arrangement
 
@@ -46,13 +78,19 @@ explanations, see the [user guide](user-guide.md).
 | **Shift + wheel** | Scroll in time |
 | Click empty space | Move the playhead, clear clip selection, select the track |
 | Click a clip | Select the clip |
+| **Shift** / **Ctrl** + click a clip | Add to / remove from the selection |
+| Drag from empty space | Selection rectangle (the click also moves the playhead) |
 | Drag a clip's body | Move it, including to another track of the same type; **Alt** disables snapping |
 | Drag a clip's edge | Trim its start / end |
 | **Escape** (while dragging) | Cancel |
-| **Delete** / **Backspace** | Delete the selected clip |
-| **Ctrl+D** | Duplicate the selected clip immediately after itself |
-| **Ctrl+E** | Split the selected clip at the playhead |
-| **Ctrl+L** | Toggle looping for the selected clip |
+| **Delete** / **Backspace** | Delete the selected clips |
+| **Ctrl+A** / **Ctrl+D** | Select all clips / deselect |
+| **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | Copy / cut / paste (at the playhead, onto the selected track) |
+| **Ctrl+B** | Duplicate the selection immediately after itself |
+| **Ctrl+E** | Split the selected clips at the playhead |
+| **Ctrl+Shift+L** | Toggle looping for the selected clips |
+| **← / →** | Move the selected clips by one grid step |
+| **↑ / ↓** | Move the selected clips to the track above / below |
 | Double-click a MIDI clip | Open it in the piano roll |
 | Double-click empty space on a MIDI track | Create and open a one-bar MIDI clip |
 | Drop an audio file | Add a clip to the track (drop below all tracks to create a new track) |
@@ -61,6 +99,8 @@ explanations, see the [user guide](user-guide.md).
 
 | Shortcut | Action |
 | --- | --- |
+| Click the header (empty space or name) | Select the track |
+| Click a mixer strip (empty space, name or meter) | Select the track |
 | Double-click the name | Rename |
 | Numbered button | Enable / disable the track (mute) |
 | **S** | Solo |
@@ -80,13 +120,14 @@ explanations, see the [user guide](user-guide.md).
 | Click a note | Select it |
 | **Shift** / **Ctrl** + click | Add to / remove from the selection |
 | Drag from empty space | Marquee selection |
-| **Ctrl+A** | Select all |
+| **Ctrl+A** / **Ctrl+D** | Select all / deselect |
+| **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | Copy / cut / paste (at the playhead if it is inside the clip) |
 | Drag notes | Move in time and pitch; **Alt** disables snapping |
 | Drag a note's right edge | Resize all selected notes |
 | **Delete** / **Backspace** | Delete selected notes |
 | **Right-click** | Delete a note |
 | **Right-drag** | Eraser: delete notes under the pointer |
-| **Ctrl+D** | Duplicate the selection immediately after itself |
+| **Ctrl+B** | Duplicate the selection immediately after itself |
 | **↑ / ↓** | Transpose by a semitone |
 | **Shift + ↑ / ↓** | Transpose by an octave |
 | **← / →** | Move by one grid step |
@@ -116,7 +157,7 @@ explanations, see the [user guide](user-guide.md).
 
 ## Live playing (selected MIDI track)
 
-Only active when Ctrl, Alt, and Shift are not held.
+Only active when Ctrl, Alt, and Shift are not held, and for letters that have no shortcut assigned.
 
 | Key | Action |
 | --- | --- |

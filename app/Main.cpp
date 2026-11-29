@@ -71,7 +71,7 @@ public:
         // offscreen and exits (for visual checks). Audio file i is placed on track i, staggered
         // by one bar; a project file is opened instead (its samples decoded synchronously).
         auto args = juce::StringArray::fromTokens (commandLine, true);
-        // `--dialog export|pianoroll|synth|devices|master|plugins` snapshots that panel instead of the main window:
+        // `--dialog export|pianoroll|synth|devices|master|plugins|shortcuts|preferences` snapshots that panel instead of the main window:
         // the Export Audio dialog, or the detail view showing the first MIDI clip / the first MIDI
         // track's device chain (synth and devices are the same view).
         juce::StringArray pluginPaths;
@@ -115,7 +115,8 @@ public:
         if (const auto i = args.indexOf ("--snapshot"); i >= 0 && i + 1 < args.size())
         {
             const auto size = juce::StringArray::fromTokens (args[i + 2], "x", {});
-            MainComponent ui (addSnapshotFormats);
+            auto uiOwner = std::make_shared<MainComponent> (addSnapshotFormats);
+            auto& ui = *uiOwner;
             scanSnapshotPlugins (ui, pluginPaths);
             if (size.size() == 2)
                 ui.setSize (size[0].getIntValue(), size[1].getIntValue());
@@ -157,6 +158,13 @@ public:
             std::unique_ptr<juce::Component> dialog;
             if (dialogName == "plugins")
                 dialog = ui.createPluginManager();
+            else if (dialogName == "shortcuts" || dialogName == "preferences")
+            {
+                auto panel = ui.createPreferencesPanel (dialogName == "shortcuts" ? PreferencesPanel::Page::shortcuts
+                                                                                  : PreferencesPanel::Page::audio);
+                panel->setSize (720, 640);
+                dialog = std::move (panel);
+            }
             else if (dialogName == "export")
                 dialog = std::make_unique<ExportDialog> (ui.getProject(), 44100.0);
             else if (dialogName == "master")
@@ -199,14 +207,23 @@ public:
                 dialog = std::move (detail);
             }
 
-            auto& target = dialog != nullptr ? *dialog : static_cast<juce::Component&> (ui);
-            const auto image = target.createComponentSnapshot (target.getLocalBounds());
-            juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (args[i + 1].unquoted()));
-            file.deleteFile();
-            juce::FileOutputStream stream (file);
-            const auto ok = stream.openedOk() && juce::PNGImageFormat().writeImageToStream (image, stream);
-            setApplicationReturnValue (ok ? 0 : 1);
-            quit();
+            std::shared_ptr<juce::Component> dialogOwner (std::move (dialog));
+            const juce::File file (juce::File::getCurrentWorkingDirectory().getChildFile (args[i + 1].unquoted()));
+            const auto writeSnapshot = [uiOwner, dialogOwner, file]
+            {
+                auto& target = dialogOwner != nullptr ? *dialogOwner : static_cast<juce::Component&> (*uiOwner);
+                const auto image = target.createComponentSnapshot (target.getLocalBounds());
+                file.deleteFile();
+                juce::FileOutputStream stream (file);
+                const auto ok = stream.openedOk() && juce::PNGImageFormat().writeImageToStream (image, stream);
+                JUCEApplicationBase::getInstance()->setApplicationReturnValue (ok ? 0 : 1);
+                quit();
+            };
+            // The shortcut editor's tree lays out its rows asynchronously: let the message loop run.
+            if (dialogName == "shortcuts" || dialogName == "preferences")
+                juce::Timer::callAfterDelay (300, writeSnapshot);
+            else
+                writeSnapshot();
             return;
         }
 

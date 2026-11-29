@@ -32,6 +32,13 @@ public:
     /** Called ~30 Hz by the owner: pulls meter levels and resyncs controls. */
     void refresh();
 
+    /** Clicking the strip's empty space, name or meter (not a control) selects the track. */
+    std::function<void()> onClicked;
+    void mouseDown (const juce::MouseEvent&) override;
+
+    /** The selected track's strip is drawn highlighted. */
+    void setSelected (bool shouldBeSelected);
+
     static constexpr int preferredWidth = 112;
 
     void paint (juce::Graphics&) override;
@@ -40,6 +47,7 @@ public:
 private:
     Project& project;
     juce::ValueTree track;
+    bool selected = false;
 
     juce::Label nameLabel;
     juce::Slider panKnob;

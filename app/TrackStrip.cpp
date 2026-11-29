@@ -126,6 +126,8 @@ TrackStrip::TrackStrip (Project& p, juce::ValueTree t)
     addAndMakeVisible (gainLabel);
 
     addAndMakeVisible (meter);
+    nameLabel.addMouseListener (this, false);
+    meter.addMouseListener (this, false);
 
     refresh();
 }
@@ -166,14 +168,29 @@ void TrackStrip::refresh()
     }
 }
 
+void TrackStrip::mouseDown (const juce::MouseEvent& event)
+{
+    if (event.mods.isLeftButtonDown() && onClicked)
+        onClicked();
+}
+
+void TrackStrip::setSelected (bool shouldBeSelected)
+{
+    if (selected != shouldBeSelected)
+    {
+        selected = shouldBeSelected;
+        repaint();
+    }
+}
+
 void TrackStrip::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
 
-    g.setColour (colours::panel);
+    g.setColour (selected ? colours::panelRaised : colours::panel);
     g.fillRoundedRectangle (bounds, 4.0f);
 
-    g.setColour (colours::outline);
+    g.setColour (selected ? colours::accent : colours::outline);
     g.drawRoundedRectangle (bounds, 4.0f, 1.0f);
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ArrangementView.h"
+#include "Commands.h"
 #include "DawLookAndFeel.h"
 #include "DetailView.h"
 #include "PanelDivider.h"
@@ -9,6 +10,7 @@
 #include "Project.h"
 #include "PluginManager.h"
 #include "PluginWindows.h"
+#include "PreferencesPanel.h"
 #include "SamplePool.h"
 #include "SongPositionBar.h"
 #include "TrackStrip.h"
@@ -25,8 +27,18 @@ namespace daw
 {
 
 /** Root component: owns the audio device, engine, project model and the two main views
-    (arrangement and mixer, switched with Tab). */
+    (arrangement and mixer, switched with Tab).
+
+    Keyboard shortcuts: every action is a daw::commands id registered with the command
+    manager; the user's key mappings are kept in the app settings ("keyMappings"). This is the
+    command target for the global commands; editor commands (clipboard, selection, nudge, zoom)
+    are handled by the focused editor (arrangement lanes or piano roll) and forwarded here to
+    the last focused one. Letters without modifiers that no mapping uses play notes.
+    Message thread only, except the audio / MIDI callbacks. */
 class MainComponent : public juce::Component,
+                      public juce::ApplicationCommandTarget,
+                      private juce::ChangeListener,
+                      private juce::FocusChangeListener,
                       private juce::AudioIODeviceCallback,
                       private juce::ValueTree::Listener,
                       private juce::MidiInputCallback,
@@ -67,6 +79,16 @@ public:
     /** "Name* - diyDaw", for the window title. */
     juce::String getDocumentTitle() const;
 
+    juce::ApplicationCommandManager& getCommandManager() noexcept { return commandManager; }
+    std::unique_ptr<PreferencesPanel> createPreferencesPanel (PreferencesPanel::Page);
+    void showPreferences (PreferencesPanel::Page);
+
+    // ApplicationCommandTarget
+    juce::ApplicationCommandTarget* getNextCommandTarget() override { return nullptr; }
+    void getAllCommands (juce::Array<juce::CommandID>&) override;
+    void getCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&) override;
+    bool perform (const InvocationInfo&) override;
+
 private:
     // AudioIODeviceCallback (audio thread)
     void audioDeviceIOCallbackWithContext (const float* const* inputChannelData, int numInputChannels,
@@ -95,8 +117,21 @@ private:
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override; // MIDI thread
     void enableMidiInputs();
     bool handleComputerKeyboard (const juce::KeyPress&);
-    void showAudioSettings();
     void showFileMenu();
+
+    // ---- commands ---------------------------------------------------------------------
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;   // key mappings edited
+    void globalFocusChanged (juce::Component* focused) override;       // remembers the editor
+    /** The editor that handles an editor command: the last focused one if it is showing and
+        lists the command, else the arrangement (nullptr if neither lists it). */
+    juce::ApplicationCommandTarget* editorFor (juce::CommandID);
+    void movePlayheadByBars (int bars);
+    void showDetailPanel();
+    void selectTrackAtOffset (int offset);
+    void moveSelectedTrack (int offset);
+    void duplicateSelectedTrack();
+    void deleteSelectedTrack();
+    void toggleFullScreen();
 
 public:
     PluginHost& getPluginHost() noexcept { return pluginHost; }
@@ -117,6 +152,11 @@ private:
 
     DawLookAndFeel lookAndFeel;
     juce::TooltipWindow tooltipWindow { this, 700 };
+
+    // Declared before the views: they hold its key mappings as a key listener.
+    juce::ApplicationCommandManager commandManager;
+    juce::ApplicationCommandTarget* lastEditor = nullptr;
+    juce::Component::SafePointer<juce::DialogWindow> preferencesWindow;
 
     // VST3 / LV2 hosting (formats with editors). The known-plugin list is kept in the app
     // settings folder; a plugin that crashes a scan is blacklisted via the dead-man's pedal.

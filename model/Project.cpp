@@ -496,8 +496,7 @@ juce::String Project::replaceContents (const juce::ValueTree& newState)
         if (! t.hasType (ids::TRACK))
             continue;
 
-        const auto index = engine.addTrack();
-        if (index < 0)
+        if (getNumTracks() >= Engine::maxTracks)
         {
             warning = "Only the first " + juce::String (Engine::maxTracks) + " tracks were loaded.";
             break;
@@ -505,7 +504,7 @@ juce::String Project::replaceContents (const juce::ValueTree& newState)
 
         auto track = t.createCopy();
         normaliseTypes (track);
-        track.setProperty (ids::engineIndex, index, nullptr);
+        track.removeProperty (ids::engineIndex, nullptr); // runtime slot is assigned on attachment
 
         if (track[ids::name].toString().isEmpty())
             track.setProperty (ids::name, juce::String (getNumTracks() + 1) + " Audio", nullptr);
@@ -807,8 +806,7 @@ int Project::indexOfTrack (const juce::ValueTree& track) const
 
 juce::ValueTree Project::addTrack (const juce::String& name, TrackKind trackKind)
 {
-    const auto index = engine.addTrack();
-    if (index < 0)
+    if (getNumTracks() >= Engine::maxTracks)
         return {};
 
     auto track = makeTrack (getNumTracks() + 1, trackKind);
@@ -818,9 +816,61 @@ juce::ValueTree Project::addTrack (const juce::String& name, TrackKind trackKind
     if (name.isNotEmpty())
         track.setProperty (ids::name, name, nullptr);
 
-    track.setProperty (ids::engineIndex, index, nullptr);
     state.addChild (track, state.indexOf (getMaster()), nullptr); // tracks stay before MASTER
     return track;
+}
+
+void Project::deleteTrack (juce::ValueTree track)
+{
+    if (indexOfTrack (track) < 0)
+        return;
+
+    for (const auto& device : track)
+        captureStateBeforeRemoval (device);
+
+    state.removeChild (track, &undoManager);
+}
+
+juce::ValueTree Project::duplicateTrack (juce::ValueTree track)
+{
+    if (indexOfTrack (track) < 0 || getNumTracks() >= Engine::maxTracks)
+        return {};
+
+    for (const auto& device : track)
+        captureStateBeforeRemoval (device);
+
+    auto copy = track.createCopy();
+    copy.removeProperty (ids::engineIndex, nullptr);
+    copy.setProperty (ids::name, track[ids::name].toString() + " copy", nullptr);
+
+    for (auto device : copy)
+    {
+        if (! device.hasType (ids::DEVICE))
+            continue;
+
+        const auto oldPrefix = device[ids::uid].toString() + ":";
+        const auto newUid = nextDeviceUid();
+        device.setProperty (ids::uid, newUid, nullptr);
+
+        for (auto lane : copy)
+            if (isAutomationLane (lane) && getAutomationTargetId (lane).startsWith (oldPrefix))
+                lane.setProperty (ids::target, juce::String (newUid) + ":"
+                                                  + getAutomationTargetId (lane).substring (oldPrefix.length()), nullptr);
+    }
+
+    state.addChild (copy, state.indexOf (track) + 1, &undoManager);
+    return copy;
+}
+
+void Project::moveTrack (juce::ValueTree track, int newIndex)
+{
+    const auto oldIndex = indexOfTrack (track);
+    if (oldIndex < 0)
+        return;
+
+    newIndex = juce::jlimit (0, getNumTracks() - 1, newIndex);
+    if (oldIndex != newIndex)
+        state.moveChild (state.indexOf (track), state.indexOf (getTrack (newIndex)), &undoManager);
 }
 
 AudioTrack& Project::getEngineTrack (const juce::ValueTree& track)
@@ -1225,6 +1275,60 @@ void Project::moveClip (juce::ValueTree clip, juce::ValueTree toTrack, double ne
     clearRegion (toTrack, newStartBeat, newStartBeat + length, clip);
 }
 
+bool Project::moveClips (const juce::Array<juce::ValueTree>& clips, int trackDelta, double beatDelta)
+{
+    struct Move { juce::ValueTree clip, target; double start; };
+    std::vector<Move> moves;
+    for (const auto& clip : clips)
+    {
+        if (! isClip (clip) || indexOfTrack (clip.getParent()) < 0
+            || std::any_of (moves.begin(), moves.end(), [&clip] (const Move& m) { return m.clip == clip; }))
+            continue;
+
+        const auto row = indexOfTrack (clip.getParent()) + trackDelta;
+        const auto start = getClipStart (clip) + beatDelta;
+        if (row < 0 || row >= getNumTracks() || start < -1.0e-9 || ! std::isfinite (start)
+            || isMidiTrack (getTrack (row)) != isMidiClip (clip))
+            return false;
+        moves.push_back ({ clip, getTrack (row), juce::jmax (0.0, start) });
+    }
+
+    if (moves.empty() || (trackDelta == 0 && juce::exactlyEqual (beatDelta, 0.0)))
+        return ! moves.empty();
+
+    // Lift the whole group first, so its clips never overwrite each other, then drop each one.
+    for (auto& m : moves)
+        m.clip.getParent().removeChild (m.clip, &undoManager);
+    for (auto& m : moves)
+    {
+        m.clip.setProperty (ids::start, m.start, &undoManager);
+        clearRegion (m.target, m.start, m.start + getClipLength (m.clip), {});
+    }
+    for (auto& m : moves)
+        m.target.appendChild (m.clip, &undoManager);
+    return true;
+}
+
+juce::ValueTree Project::pasteClip (juce::ValueTree track, const juce::ValueTree& clip, double startBeat)
+{
+    const auto length = getClipLength (clip);
+    const auto kind = clip[ids::kind].toString();
+    if (indexOfTrack (track) < 0 || ! isClip (clip) || isMidiClip (clip) != isMidiTrack (track)
+        || (kind.isNotEmpty() && kind != "audio" && kind != "midi")
+        || ! std::isfinite (startBeat) || ! std::isfinite (length) || length <= 0.0)
+        return {};
+
+    startBeat = juce::jmax (0.0, startBeat);
+    if (! std::isfinite (startBeat + length))
+        return {};
+
+    auto copy = clip.createCopy();
+    copy.setProperty (ids::start, startBeat, nullptr);
+    clearRegion (track, startBeat, startBeat + length, {});
+    track.appendChild (copy, &undoManager);
+    return copy;
+}
+
 double Project::normaliseOffsetBeats (const juce::ValueTree& clip, double offsetBeats) const
 {
     const auto len = getClipLoopLength (clip);
@@ -1401,7 +1505,7 @@ void Project::clearRegion (juce::ValueTree track, double start, double end, cons
 
 // ---- automation -------------------------------------------------------------------
 
-int Project::nextDeviceUid() const
+int Project::nextDeviceUid()
 {
     auto highest = 0;
     for (const auto& track : state)
@@ -1409,7 +1513,8 @@ int Project::nextDeviceUid() const
             if (child.hasType (ids::DEVICE))
                 highest = juce::jmax (highest, (int) child.getProperty (ids::uid, 0));
 
-    return highest + 1;
+    lastDeviceUid = juce::jmax (lastDeviceUid, highest) + 1;
+    return lastDeviceUid;
 }
 
 juce::ValueTree Project::findDeviceByUid (const juce::ValueTree& track, int deviceUid)
@@ -1888,8 +1993,18 @@ void Project::valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& chi
         syncTrack (parent.getParent());
     else if (isMaster (parent))
         syncEffects (parent);
-    else if (child.hasType (ids::TRACK))
+    else if (parent == state && child.hasType (ids::TRACK))
     {
+        // Undo prefers the original slot, but a non-undoable addTrack may have reused it.
+        auto index = (int) child.getProperty (ids::engineIndex, -1);
+        if (! engine.claimTrack (index))
+            index = engine.addTrack();
+
+        jassert (index >= 0);
+        child.setPropertyExcludingListener (this, ids::engineIndex, index, nullptr);
+        if (index < 0)
+            return;
+
         syncTrack (child);
         syncTrackMixer (child);
         syncDevice (child);
@@ -1900,7 +2015,36 @@ void Project::valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& c
 {
     unsavedChanges = true;
 
-    if ((parent.hasType (ids::TRACK) || isMaster (parent)) && child.hasType (ids::DEVICE))
+    if (parent == state && child.hasType (ids::TRACK))
+    {
+        // Also capture on redo / undo of duplication: the plugin may have been edited since
+        // the original operation. Instances are still alive even though TRACK is detached.
+        for (const auto& device : child)
+            captureStateBeforeRemoval (device);
+
+        engine.releaseTrack ((int) child.getProperty (ids::engineIndex, -1));
+        effectInstances.erase (std::remove_if (effectInstances.begin(), effectInstances.end(),
+                                               [this, &child] (const auto& entry)
+                                               {
+                                                   if (entry.first.getParent() != child)
+                                                       return false;
+                                                   if (auto* p = dynamic_cast<PluginEffect*> (entry.second.get()))
+                                                       forgetPluginInstance (&p->getPlugin());
+                                                   return true;
+                                               }), effectInstances.end());
+        pluginInstruments.erase (std::remove_if (pluginInstruments.begin(), pluginInstruments.end(),
+                                                 [this, &child] (const auto& entry)
+                                                 {
+                                                     if (entry.first.getParent() != child)
+                                                         return false;
+                                                     forgetPluginInstance (&entry.second->getPlugin());
+                                                     return true;
+                                                 }), pluginInstruments.end());
+        pluginErrors.erase (std::remove_if (pluginErrors.begin(), pluginErrors.end(),
+                                            [&child] (const auto& entry) { return entry.first.getParent() == child; }),
+                            pluginErrors.end());
+    }
+    else if ((parent.hasType (ids::TRACK) || isMaster (parent)) && child.hasType (ids::DEVICE))
         syncEffects (parent);
     else if (parent.hasType (ids::TRACK) && child.hasType (ids::AUTOMATION))
         syncAutomation (parent);

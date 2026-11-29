@@ -71,6 +71,7 @@ TrackHeader::TrackHeader (Project& p, juce::ValueTree t)
         project.setTrackName (track, nameLabel.getText());
     };
     addAndMakeVisible (nameLabel);
+    nameLabel.addMouseListener (this, false); // a click on the name selects the track too
 
     // ---- track activator (lit = audible) --------------------------------
     styleHeaderButton (activatorButton, colours::mute);
@@ -106,6 +107,7 @@ TrackHeader::TrackHeader (Project& p, juce::ValueTree t)
 
     // ---- meter ----------------------------------------------------------
     addAndMakeVisible (meter);
+    meter.addMouseListener (this, false);
 
     refresh();
 }
@@ -113,6 +115,26 @@ TrackHeader::TrackHeader (Project& p, juce::ValueTree t)
 void TrackHeader::setAutomationShown (bool shown)
 {
     automationButton.setToggleState (shown, juce::dontSendNotification);
+}
+
+void TrackHeader::setSelected (bool shouldBeSelected)
+{
+    if (selected != shouldBeSelected)
+    {
+        selected = shouldBeSelected;
+        repaint();
+    }
+}
+
+void TrackHeader::mouseDown (const juce::MouseEvent& event)
+{
+    if (event.mods.isLeftButtonDown() && onClicked)
+        onClicked();
+}
+
+void TrackHeader::startRename()
+{
+    nameLabel.showEditor();
 }
 
 void TrackHeader::refresh()
@@ -153,11 +175,11 @@ void TrackHeader::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds();
 
-    g.setColour (colours::panel);
+    g.setColour (selected ? colours::panelRaised : colours::panel);
     g.fillRect (bounds);
 
     g.setColour (Project::getTrackColour (track));
-    g.fillRect (bounds.withWidth (4));
+    g.fillRect (bounds.withWidth (selected ? 6 : 4));
 
     g.setColour (colours::outline);
     g.fillRect (0, bounds.getBottom() - 1, bounds.getWidth(), 1);

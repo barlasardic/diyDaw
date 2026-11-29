@@ -37,6 +37,11 @@ public:
     // ---- message thread ---------------------------------------------------
     /** Activates the next free track slot. Returns its index, or -1 if all are in use. */
     int addTrack();
+    /** Message thread: claims an unused specific slot (for undo). False if unavailable. */
+    bool claimTrack (int index);
+    /** Message thread: silences and resets a slot, making it available to addTrack(). */
+    void releaseTrack (int index);
+    /** Upper bound of occupied slots; holes below it render silence. */
     int getNumTracks() const noexcept { return numTracks.load(); }
 
     /** Deactivates every track, empties its clips and resets its mixer settings, so the next
@@ -78,6 +83,9 @@ private:
     Transport transport;
     Metronome metronome;
     std::array<std::unique_ptr<AudioTrack>, maxTracks> tracks;
+    std::array<std::atomic<bool>, maxTracks> occupied {};
+    std::array<std::atomic<unsigned int>, maxTracks> slotGeneration {};
+    std::array<unsigned int, maxTracks> renderedGeneration {}; // audio thread only
     std::atomic<int> numTracks { 0 };
 
     std::atomic<float> masterGainDb { 0.0f };

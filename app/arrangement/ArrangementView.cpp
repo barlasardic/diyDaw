@@ -1,5 +1,6 @@
 #include "ArrangementView.h"
 #include "AutomationLane.h"
+#include "Commands.h"
 #include "DawLookAndFeel.h"
 
 #include <algorithm>
@@ -85,11 +86,22 @@ namespace
     {
         return mods.isCommandDown() || mods.isCtrlDown();
     }
+
+    /** Clips copied from the arrangement: parentless copies, with the row they came from. */
+    struct ClipboardEntry
+    {
+        juce::ValueTree clip, track;
+        int row = 0;
+        double start = 0.0;
+    };
+    std::vector<ClipboardEntry> clipClipboard;
 }
 
 /** Scrolling content, including headers. All drawing, gestures and previews are
-    message-thread only; clip edits commit when a gesture completes, layout changes live. */
-class ArrangementView::Lanes : public juce::Component
+    message-thread only; clip edits commit when a gesture completes, layout changes live.
+    Also the command target for the clip editing commands while it has keyboard focus. */
+class ArrangementView::Lanes : public juce::Component,
+                               public juce::ApplicationCommandTarget
 {
 public:
     explicit Lanes (ArrangementView& view) : owner (view)
@@ -174,7 +186,7 @@ public:
                 row.automation->onSelect = [this, track, automation]
                 {
                     cancelDrag();
-                    selected = {};
+                    selection.clear();
                     for (auto& item : rows)
                         if (item.automation.get() != automation)
                             item.automation->clearSelection();
@@ -183,6 +195,11 @@ public:
                     if (owner.onTrackSelected)
                         owner.onTrackSelected (track);
                     repaint();
+                };
+                row.header->onClicked = [this, track]
+                {
+                    if (owner.onTrackSelected)
+                        owner.onTrackSelected (track);
                 };
                 row.automation->onScroll = [this] (const auto& event, const auto& wheel)
                 {
@@ -196,7 +213,22 @@ public:
         }
 
         rows = std::move (updated);
+        updateHeaderSelection();
         resized();
+    }
+
+    void updateHeaderSelection()
+    {
+        for (auto& row : rows)
+            row.header->setSelected (row.header->getTrack() == owner.selectedTrack);
+    }
+
+    TrackHeader* findHeader (const juce::ValueTree& track) const
+    {
+        for (auto& row : rows)
+            if (row.header->getTrack() == track)
+                return row.header.get();
+        return nullptr;
     }
 
     void refreshHeaders()
@@ -227,15 +259,44 @@ public:
 
     void validateSelection()
     {
-        if (selected.isValid() && ! belongsToProject (selected))
-            selected = {};
-        if (drag.clip.isValid() && ! belongsToProject (drag.clip))
+        std::erase_if (selection, [this] (const auto& clip) { return ! belongsToProject (clip); });
+        if (drag.clip.isValid() && (! belongsToProject (drag.clip)
+                                    || std::any_of (drag.group.begin(), drag.group.end(),
+                                                    [this] (const auto& c) { return ! belongsToProject (c); })))
             cancelDrag();
     }
 
+    bool isSelected (const juce::ValueTree& clip) const
+    {
+        return std::find (selection.begin(), selection.end(), clip) != selection.end();
+    }
+
+    /** Selects only this clip (an invalid tree clears the selection). */
     void select (juce::ValueTree clip)
     {
-        selected = clip;
+        selection.clear();
+        if (clip.isValid())
+            selection.push_back (clip);
+        for (auto& row : rows)
+            row.automation->clearSelection();
+        repaint();
+    }
+
+    void setSelection (std::vector<juce::ValueTree> clips)
+    {
+        selection = std::move (clips);
+        validateSelection();
+        for (auto& row : rows)
+            row.automation->clearSelection();
+        repaint();
+    }
+
+    void toggleSelected (const juce::ValueTree& clip)
+    {
+        if (isSelected (clip))
+            std::erase (selection, clip);
+        else
+            selection.push_back (clip);
         for (auto& row : rows)
             row.automation->clearSelection();
         repaint();
@@ -325,7 +386,7 @@ public:
                 if (! bounds.intersects (clipArea.toFloat()))
                     continue;
 
-                const auto isSource = drag.hasMoved && drag.clip == clip;
+                const auto isSource = drag.hasMoved && std::find (drag.group.begin(), drag.group.end(), clip) != drag.group.end();
                 if (isSource)
                     g.beginTransparencyLayer (0.25f);
                 paintClip (g, bounds, drawInfo (clip, track, contentOffset (clip), Project::getClipLength (clip)));
@@ -336,18 +397,37 @@ public:
             g.drawHorizontalLine (layout[(size_t) row].automationTop - 1, 0.0f, width);
         }
 
-        if (drag.hasMoved && drag.track.isValid())
+        const auto paintGhost = [&] (const juce::ValueTree& clip, int row, double start, double length, double offset)
         {
-            const auto row = owner.project.indexOfTrack (drag.track);
-            if (row >= 0)
-            {
-                const auto bounds = clipBounds (row, drag.start, drag.length);
-                g.beginTransparencyLayer (0.72f);
-                paintClip (g, bounds, drawInfo (drag.clip, drag.track, drag.offset, drag.length));
-                g.endTransparencyLayer();
-                g.setColour (colours::accent);
-                g.drawRect (bounds, 1.0f);
-            }
+            if (row < 0 || row >= trackCount)
+                return;
+            const auto bounds = clipBounds (row, start, length);
+            g.beginTransparencyLayer (0.72f);
+            paintClip (g, bounds, drawInfo (clip, owner.project.getTrack (row), offset, length));
+            g.endTransparencyLayer();
+            g.setColour (colours::accent);
+            g.drawRect (bounds, 1.0f);
+        };
+
+        if (drag.hasMoved && drag.mode == DragMode::move)
+        {
+            const auto beatDelta = drag.start - drag.originalStart;
+            for (const auto& clip : drag.group)
+                paintGhost (clip, owner.project.indexOfTrack (clip.getParent()) + drag.rowDelta,
+                            Project::getClipStart (clip) + beatDelta, Project::getClipLength (clip), contentOffset (clip));
+        }
+        else if (drag.hasMoved && drag.track.isValid())
+        {
+            paintGhost (drag.clip, owner.project.indexOfTrack (drag.track), drag.start, drag.length, drag.offset);
+        }
+
+        if (marquee.active)
+        {
+            const auto area = marqueeArea();
+            g.setColour (colours::accent.withAlpha (0.12f));
+            g.fillRect (area);
+            g.setColour (colours::accent.withAlpha (0.8f));
+            g.drawRect (area, 1.0f);
         }
 
         g.setColour (colours::textDim);
@@ -372,38 +452,73 @@ public:
         if (isShowing())
             grabKeyboardFocus();
         cancelDrag();
+        marquee = {};
         const auto point = timelinePoint (event);
         const auto clip = clipAt (point);
-        select (clip);
+        const auto additive = event.mods.isShiftDown() || commandDown (event.mods);
 
         if (const auto row = rowAtY (point.y); row >= 0 && owner.onTrackSelected)
             owner.onTrackSelected (owner.project.getTrack (row));
 
-        if (clip.isValid() && owner.onClipSelected)
-            owner.onClipSelected (clip);
-
         if (! clip.isValid())
         {
+            if (! additive)
+                select ({});
             auto beat = owner.geometry.xToBeat (point.x);
             if (! event.mods.isAltDown())
                 beat = owner.geometry.snap (beat);
             owner.project.getEngine().getTransport().setPositionBeats (juce::jmax (0.0, beat));
             owner.refresh();
+
+            // Dragging from empty space draws a selection rectangle.
+            marquee.pending = true;
+            marquee.anchor = marquee.current = point;
+            if (additive)
+                marquee.initial = selection;
             return;
         }
 
+        auto collapseOnClick = false;
+        if (additive)
+        {
+            toggleSelected (clip);
+            if (! isSelected (clip))
+                return;
+        }
+        else if (! isSelected (clip))
+            select (clip);
+        else
+            collapseOnClick = selection.size() > 1; // a click without a drag selects only this clip
+
+        if (owner.onClipSelected)
+            owner.onClipSelected (clip);
+
         drag.clip = clip;
         drag.track = clip.getParent();
+        drag.originalRow = owner.project.indexOfTrack (drag.track);
         drag.start = drag.originalStart = Project::getClipStart (clip);
         drag.length = drag.originalLength = Project::getClipLength (clip);
         drag.offset = contentOffset (clip);
         drag.anchorBeat = owner.geometry.xToBeat (point.x);
         drag.mode = modeAt (clip, point.x);
+        drag.collapseOnClick = collapseOnClick;
+        // Moving drags the whole selection; trimming only changes the clicked clip.
+        drag.group = drag.mode == DragMode::move ? selection : std::vector<juce::ValueTree> { clip };
         updateCursor (point);
     }
 
     void mouseDrag (const juce::MouseEvent& event) override
     {
+        if (marquee.pending)
+        {
+            if (! marquee.active && event.getDistanceFromDragStart() < 3)
+                return;
+            marquee.active = true;
+            marquee.current = timelinePoint (event);
+            updateMarqueeSelection();
+            return;
+        }
+
         if (! drag.clip.isValid() || (! drag.hasMoved && event.getDistanceFromDragStart() < 3))
             return;
         drag.hasMoved = true;
@@ -413,6 +528,13 @@ public:
 
     void mouseUp (const juce::MouseEvent& event) override
     {
+        if (marquee.pending)
+        {
+            marquee = {};
+            repaint();
+            return;
+        }
+
         if (! drag.clip.isValid())
             return;
         if (drag.hasMoved)
@@ -420,6 +542,10 @@ public:
 
         const auto completed = drag;
         cancelDrag();
+
+        if (! completed.hasMoved && completed.collapseOnClick && belongsToProject (completed.clip))
+            select (completed.clip);
+
         if (completed.hasMoved && belongsToProject (completed.clip)
             && (! juce::exactlyEqual (completed.start, completed.originalStart)
                 || ! juce::exactlyEqual (completed.length, completed.originalLength)
@@ -430,8 +556,17 @@ public:
             switch (completed.mode)
             {
                 case DragMode::move:
-                    project.beginTransaction ("Move clip");
-                    project.moveClip (completed.clip, completed.track, completed.start);
+                    if (completed.group.size() > 1)
+                    {
+                        project.beginTransaction ("Move clips");
+                        project.moveClips (toArray (completed.group), completed.rowDelta,
+                                           completed.start - completed.originalStart);
+                    }
+                    else
+                    {
+                        project.beginTransaction ("Move clip");
+                        project.moveClip (completed.clip, completed.track, completed.start);
+                    }
                     break;
                 case DragMode::trimStart:
                     project.beginTransaction ("Trim clip start");
@@ -442,8 +577,8 @@ public:
                     project.trimClipEnd (completed.clip, completed.start + completed.length);
                     break;
             }
-            if (belongsToProject (completed.clip))
-                select (completed.clip);
+            validateSelection();
+            repaint();
         }
         updateCursor (timelinePoint (event));
     }
@@ -496,68 +631,136 @@ public:
 
     bool keyPressed (const juce::KeyPress& key) override
     {
-        if (key.getKeyCode() == juce::KeyPress::escapeKey && drag.clip.isValid())
+        // Editing keys arrive as commands; Escape cancels the current gesture.
+        if (key.getKeyCode() != juce::KeyPress::escapeKey)
+            return false;
+        if (drag.clip.isValid())
         {
             cancelDrag();
             return true;
         }
-        if (key.getKeyCode() == juce::KeyPress::escapeKey)
+        if (marquee.pending)
         {
-            bool cancelled = false;
-            for (auto& row : rows)
-                cancelled = row.automation->cancelGesture() || cancelled;
-            if (cancelled)
-                return true;
+            setSelection (marquee.initial);
+            marquee = {};
+            return true;
         }
-        validateSelection();
-        if (! selected.isValid())
-        {
-            if (key.getKeyCode() == juce::KeyPress::deleteKey || key.getKeyCode() == juce::KeyPress::backspaceKey)
-                for (auto& row : rows)
-                    if (row.automation->deleteSelectedPoint())
-                        return true;
-            return false;
-        }
+        bool cancelled = false;
+        for (auto& row : rows)
+            cancelled = row.automation->cancelGesture() || cancelled;
+        return cancelled;
+    }
 
-        const auto code = key.getKeyCode();
+    // ---- commands ---------------------------------------------------------------------
+
+    juce::ApplicationCommandTarget* getNextCommandTarget() override
+    {
+        return findFirstTargetParentComponent();
+    }
+
+    void getAllCommands (juce::Array<juce::CommandID>& ids) override
+    {
+        ids.addArray (std::initializer_list<juce::CommandID> { commands::cut, commands::copy, commands::paste, commands::duplicate, commands::selectAll, commands::deselectAll, commands::deleteSelection,
+                        commands::splitAtPlayhead, commands::toggleClipLoop, commands::nudgeLeft, commands::nudgeRight, commands::nudgeUp, commands::nudgeDown,
+                        commands::zoomIn, commands::zoomOut, commands::zoomToFit });
+    }
+
+    void getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info) override
+    {
+        commands::getInfo (id, info);
+        validateSelection();
+        auto enabled = ! selection.empty();
+        switch (id)
+        {
+            case commands::paste:           enabled = ! clipClipboard.empty(); break;
+            case commands::selectAll:       enabled = owner.project.getNumTracks() > 0; break;
+            case commands::deleteSelection: enabled = true; break; // or the selected automation point
+            case commands::zoomIn: case commands::zoomOut: case commands::zoomToFit: enabled = true; break;
+            default: break;
+        }
+        info.setActive (enabled);
+    }
+
+    bool perform (const InvocationInfo& invocation) override
+    {
+        validateSelection();
+        cancelDrag();
         auto& project = owner.project;
-        if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
+        const auto grid = owner.geometry.gridBeats();
+
+        switch (invocation.commandID)
         {
-            cancelDrag();
-            project.beginTransaction ("Delete clip");
-            project.deleteClip (selected);
-            return true;
-        }
-        if (! commandDown (key.getModifiers()))
-            return false;
-        if (code == 'D')
-        {
-            cancelDrag();
-            project.beginTransaction ("Duplicate clip");
-            select (project.duplicateClip (selected));
-            return true;
-        }
-        if (code == 'E')
-        {
-            cancelDrag();
-            const auto beat = project.getEngine().getTransport().getPositionBeats();
-            if (beat > Project::getClipStart (selected) && beat < Project::getClipEnd (selected))
+            case commands::deleteSelection:
+                if (selection.empty())
+                {
+                    for (auto& row : rows)
+                        if (row.automation->deleteSelectedPoint())
+                            break;
+                    return true;
+                }
+                deleteSelected ("Delete clips");
+                return true;
+            case commands::copy:      copySelection(); return true;
+            case commands::cut:       copySelection(); deleteSelected ("Cut clips"); return true;
+            case commands::paste:     pasteClips(); return true;
+            case commands::duplicate: duplicateSelection(); return true;
+            case commands::selectAll:
             {
-                project.beginTransaction ("Split clip");
-                const auto right = project.splitClip (selected, beat);
-                if (right.isValid())
-                    select (right);
+                std::vector<juce::ValueTree> all;
+                for (int i = 0; i < project.getNumTracks(); ++i)
+                    for (const auto& child : project.getTrack (i))
+                        if (Project::isClip (child))
+                            all.push_back (child);
+                setSelection (std::move (all));
+                return true;
             }
-            return true;
+            case commands::deselectAll: select ({}); return true;
+            case commands::splitAtPlayhead:
+            {
+                const auto beat = project.getEngine().getTransport().getPositionBeats();
+                std::vector<juce::ValueTree> result;
+                auto began = false;
+                for (const auto& clip : std::vector<juce::ValueTree> (selection))
+                {
+                    if (beat > Project::getClipStart (clip) && beat < Project::getClipEnd (clip))
+                    {
+                        if (! std::exchange (began, true))
+                            project.beginTransaction ("Split clips");
+                        if (const auto right = project.splitClip (clip, beat); right.isValid())
+                        {
+                            result.push_back (right);
+                            continue;
+                        }
+                    }
+                    result.push_back (clip);
+                }
+                setSelection (std::move (result));
+                return true;
+            }
+            case commands::toggleClipLoop:
+            {
+                const auto shouldLoop = ! Project::isClipLooping (selection.front());
+                project.beginTransaction ("Toggle clip loop");
+                for (const auto& clip : std::vector<juce::ValueTree> (selection))
+                    project.setClipLooping (clip, shouldLoop);
+                return true;
+            }
+            case commands::nudgeLeft:
+            {
+                auto earliest = std::numeric_limits<double>::max();
+                for (const auto& clip : selection)
+                    earliest = juce::jmin (earliest, Project::getClipStart (clip));
+                moveSelection (0, -juce::jmin (grid, earliest));
+                return true;
+            }
+            case commands::nudgeRight: moveSelection (0, grid); return true;
+            case commands::nudgeUp:    moveSelection (-1, 0.0); return true;
+            case commands::nudgeDown:  moveSelection (1, 0.0); return true;
+            case commands::zoomIn:     owner.zoomBy (1.25); return true;
+            case commands::zoomOut:    owner.zoomBy (0.8); return true;
+            case commands::zoomToFit:  owner.zoomToFit(); return true;
+            default:                   return false;
         }
-        if (code == 'L')
-        {
-            cancelDrag();
-            project.beginTransaction ("Toggle clip loop");
-            project.setClipLooping (selected, ! Project::isClipLooping (selected));
-            return true;
-        }
-        return false;
     }
 
 private:
@@ -574,7 +777,9 @@ private:
         DragMode mode = DragMode::move;
         double start = 0.0, length = 0.0, offset = 0.0;
         double originalStart = 0.0, originalLength = 0.0, anchorBeat = 0.0;
-        bool hasMoved = false;
+        bool hasMoved = false, collapseOnClick = false;
+        std::vector<juce::ValueTree> group; // clips moved together (the selection)
+        int originalRow = 0, rowDelta = 0;
     };
 
     bool belongsToProject (const juce::ValueTree& clip) const
@@ -638,7 +843,7 @@ private:
             info.name = Project::getClipName (clip);
             info.colour = Project::getTrackColour (track);
             info.looping = Project::isClipLooping (clip);
-            info.selected = clip == selected;
+            info.selected = isSelected (clip);
             info.midiClip = clip;
             info.offsetBeats = offset;
             info.lengthBeats = length;
@@ -650,7 +855,7 @@ private:
         const auto missing = sample == nullptr && ! owner.project.getSamplePool().isLoading (Project::getClipFile (clip));
 
         return { Project::getClipName (clip), Project::getTrackColour (track), std::move (sample),
-                 offset, owner.project.beatsToSeconds (length), Project::isClipLooping (clip), clip == selected, missing };
+                 offset, owner.project.beatsToSeconds (length), Project::isClipLooping (clip), isSelected (clip), missing };
     }
 
     void cancelDrag()
@@ -676,14 +881,19 @@ private:
         {
             case DragMode::move:
             {
-                drag.start = juce::jmax (0.0, snap (drag.originalStart + delta));
+                // The group keeps its layout: the earliest clip stops at beat 0.
+                auto earliest = drag.originalStart;
+                for (const auto& clip : drag.group)
+                    earliest = juce::jmin (earliest, Project::getClipStart (clip));
+                drag.start = juce::jmax (drag.originalStart - earliest, snap (drag.originalStart + delta));
                 // An automation sub-lane maps to its parent track for clip moves.
                 auto row = rowAtY (event.position.y);
                 if (row < 0)
                     row = event.position.y < 0.0f ? 0 : project.getNumTracks() - 1;
                 // Clips only move between tracks of the same kind (audio <-> audio, MIDI <-> MIDI).
-                if (const auto target = project.getTrack (row); Project::isMidiTrack (target) == Project::isMidiClip (drag.clip))
-                    drag.track = target;
+                if (groupFits (drag.group, row - drag.originalRow))
+                    drag.rowDelta = row - drag.originalRow;
+                drag.track = project.getTrack (drag.originalRow + drag.rowDelta);
                 break;
             }
             case DragMode::trimStart:
@@ -743,6 +953,141 @@ private:
         }
     }
 
+    static juce::Array<juce::ValueTree> toArray (const std::vector<juce::ValueTree>& clips)
+    {
+        juce::Array<juce::ValueTree> result;
+        for (const auto& clip : clips)
+            result.add (clip);
+        return result;
+    }
+
+    juce::Rectangle<float> marqueeArea() const
+    {
+        return juce::Rectangle<float> (marquee.anchor, marquee.current);
+    }
+
+    void updateMarqueeSelection()
+    {
+        const auto area = marqueeArea();
+        auto clips = marquee.initial;
+        for (int row = 0; row < owner.project.getNumTracks(); ++row)
+            for (const auto& clip : owner.project.getTrack (row))
+                if (Project::isClip (clip)
+                    && clipBounds (row, Project::getClipStart (clip), Project::getClipLength (clip)).intersects (area)
+                    && std::find (clips.begin(), clips.end(), clip) == clips.end())
+                    clips.push_back (clip);
+        selection = std::move (clips);
+        repaint();
+    }
+
+    /** True if every clip can move by rowDelta tracks (onto a track of the same kind). */
+    bool groupFits (const std::vector<juce::ValueTree>& clips, int rowDelta) const
+    {
+        const auto& project = owner.project;
+        return std::all_of (clips.begin(), clips.end(), [&] (const juce::ValueTree& clip)
+        {
+            const auto row = project.indexOfTrack (clip.getParent()) + rowDelta;
+            return row >= 0 && row < project.getNumTracks()
+                && Project::isMidiTrack (project.getTrack (row)) == Project::isMidiClip (clip);
+        });
+    }
+
+    void moveSelection (int rowDelta, double beatDelta)
+    {
+        if (selection.empty() || (rowDelta == 0 && juce::exactlyEqual (beatDelta, 0.0))
+            || ! groupFits (selection, rowDelta))
+            return;
+        owner.project.beginTransaction ("Move clips");
+        owner.project.moveClips (toArray (selection), rowDelta, beatDelta);
+        validateSelection();
+        repaint();
+    }
+
+    void deleteSelected (const juce::String& actionName)
+    {
+        if (selection.empty())
+            return;
+        const auto clips = selection;
+        owner.project.beginTransaction (actionName);
+        for (const auto& clip : clips)
+            if (belongsToProject (clip))
+                owner.project.deleteClip (clip);
+        select ({});
+    }
+
+    void copySelection()
+    {
+        if (selection.empty())
+            return;
+        clipClipboard.clear();
+        for (const auto& clip : selection)
+            clipClipboard.push_back ({ clip.createCopy(), clip.getParent(),
+                                       owner.project.indexOfTrack (clip.getParent()), Project::getClipStart (clip) });
+    }
+
+    /** Places copies of 'entries' with their first clip at 'beat': rows relative to 'topRow',
+        or on their original tracks when that doesn't fit (e.g. MIDI clips onto an audio track). */
+    std::vector<juce::ValueTree> placeCopies (const std::vector<ClipboardEntry>& entries, int topRow, double beat)
+    {
+        auto& project = owner.project;
+        auto firstRow = std::numeric_limits<int>::max();
+        auto firstStart = std::numeric_limits<double>::max();
+        for (const auto& entry : entries)
+        {
+            firstRow = juce::jmin (firstRow, entry.row);
+            firstStart = juce::jmin (firstStart, entry.start);
+        }
+
+        const auto targetFor = [&] (const ClipboardEntry& entry, bool relative) -> juce::ValueTree
+        {
+            const auto track = relative ? project.getTrack (topRow + entry.row - firstRow) : entry.track;
+            if (project.indexOfTrack (track) < 0 || Project::isMidiTrack (track) != Project::isMidiClip (entry.clip))
+                return {};
+            return track;
+        };
+        const auto relative = std::all_of (entries.begin(), entries.end(),
+                                           [&] (const auto& entry) { return targetFor (entry, true).isValid(); });
+
+        std::vector<juce::ValueTree> placed;
+        for (const auto& entry : entries)
+            if (const auto track = targetFor (entry, relative); track.isValid())
+                if (const auto copy = project.pasteClip (track, entry.clip, beat + entry.start - firstStart); copy.isValid())
+                    placed.push_back (copy);
+        return placed;
+    }
+
+    void pasteClips()
+    {
+        if (clipClipboard.empty())
+            return;
+        auto& project = owner.project;
+        auto topRow = project.indexOfTrack (owner.selectedTrack);
+        if (topRow < 0)
+            for (const auto& entry : clipClipboard)
+                topRow = juce::jmax (topRow, entry.row);
+        const auto beat = juce::jmax (0.0, owner.geometry.snap (project.getEngine().getTransport().getPositionBeats()));
+        project.beginTransaction ("Paste clips");
+        setSelection (placeCopies (clipClipboard, topRow, beat));
+    }
+
+    /** FL Ctrl+B: copies of the selection right after it, on the same tracks. */
+    void duplicateSelection()
+    {
+        if (selection.empty())
+            return;
+        std::vector<ClipboardEntry> entries;
+        auto start = std::numeric_limits<double>::max(), end = 0.0;
+        for (const auto& clip : selection)
+        {
+            entries.push_back ({ clip.createCopy(), clip.getParent(),
+                                 owner.project.indexOfTrack (clip.getParent()), Project::getClipStart (clip) });
+            start = juce::jmin (start, Project::getClipStart (clip));
+            end = juce::jmax (end, Project::getClipEnd (clip));
+        }
+        owner.project.beginTransaction ("Duplicate clips");
+        setSelection (placeCopies (entries, 0, end));
+    }
+
     ArrangementView& owner;
     struct Row
     {
@@ -753,8 +1098,15 @@ private:
     };
     std::vector<Row> rows;
     std::vector<RowLayout> layout;
-    juce::ValueTree selected;
+    std::vector<juce::ValueTree> selection;
     Preview drag;
+
+    struct Marquee
+    {
+        bool pending = false, active = false;
+        juce::Point<float> anchor, current;     // timeline coordinates
+        std::vector<juce::ValueTree> initial;   // selection kept by Shift / Ctrl
+    } marquee;
 };
 
 /** Retains a drop's results until every decode finishes, preserving file order and
@@ -823,6 +1175,56 @@ void ArrangementView::setHeaderWidth (int width)
     repaint();
 }
 
+juce::Component& ArrangementView::getLanesComponent() noexcept { return *lanes; }
+juce::ApplicationCommandTarget& ArrangementView::getCommandTarget() noexcept { return *lanes; }
+
+void ArrangementView::setSelectedTrack (juce::ValueTree track)
+{
+    selectedTrack = track;
+    lanes->updateHeaderSelection();
+
+    if (auto* header = lanes->findHeader (track))
+    {
+        const auto area = viewport.getViewArea();
+        const auto bounds = header->getBounds();
+        if (bounds.getY() < area.getY())
+            viewport.setViewPosition (0, bounds.getY());
+        else if (bounds.getBottom() > area.getBottom())
+            viewport.setViewPosition (0, bounds.getBottom() - area.getHeight());
+    }
+}
+
+void ArrangementView::startRenamingTrack (juce::ValueTree track)
+{
+    setSelectedTrack (track);
+    if (auto* header = lanes->findHeader (track))
+        header->startRename();
+}
+
+void ArrangementView::zoomBy (double factor)
+{
+    const auto width = (float) lanes->timelineWidth();
+    const auto playheadX = geometry.beatToX (playheadBeat);
+    geometry.zoomAround (playheadX >= 0.0f && playheadX <= width ? playheadX : width * 0.5f, factor);
+    geometryChanged();
+}
+
+void ArrangementView::zoomToFit()
+{
+    const auto width = (float) lanes->timelineWidth();
+    if (width <= 0.0f)
+        return;
+    auto end = (double) geometry.beatsPerBar * 4.0;
+    for (int i = 0; i < project.getNumTracks(); ++i)
+        for (const auto& child : project.getTrack (i))
+            if (Project::isClip (child))
+                end = juce::jmax (end, Project::getClipEnd (child));
+    geometry.viewStartBeat = 0.0;
+    geometry.pixelsPerBeat = juce::jlimit (TimelineGeometry::minPixelsPerBeat, TimelineGeometry::maxPixelsPerBeat,
+                                          (double) width / (end * 1.05));
+    geometryChanged();
+}
+
 void ArrangementView::showAutomationForTracksWithAutomation()
 {
     lanes->showAutomationForTracksWithAutomation();
@@ -843,7 +1245,7 @@ void ArrangementView::refresh()
     }
 
     const auto visibleBeats = geometry.widthToBeats ((float) lanes->timelineWidth());
-    if (transport.isPlaying() && visibleBeats > 0.0
+    if (followPlayhead && transport.isPlaying() && visibleBeats > 0.0
         && (playheadBeat < geometry.viewStartBeat || playheadBeat >= geometry.viewStartBeat + visibleBeats))
     {
         geometry.viewStartBeat = juce::jmax (0.0, std::floor (playheadBeat / visibleBeats) * visibleBeats);

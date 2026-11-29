@@ -25,16 +25,19 @@ namespace daw
     - Click a note: select it (Shift/Ctrl-click toggles); click empty grid + drag: rubber-band select.
     - Drag selected notes: move in time (snapped; Alt = free) and pitch (by rows).
     - Drag a note's right edge (~5 px): change length of all selected notes.
-    - Delete/Backspace: delete selection; Ctrl+A: select all; Ctrl+D: duplicate selection right
-      after itself; Up/Down: transpose 1 semitone (Shift: octave); Left/Right: move by one grid step.
+    - Editing commands (daw::commands, keys from the user's mappings): delete, cut / copy /
+      paste (at the playhead when it is inside the clip, else at the copied position), duplicate
+      right after the selection, select all / none, transpose a semitone / an octave, move by one
+      grid step, zoom in / out / to fit.
     - Velocity lane: drag a note's bar vertically to change its velocity (selected notes move together).
     - Ctrl+wheel zooms time around the mouse; wheel scrolls pitch; Shift+wheel scrolls time.
     - Clicking a key or adding/moving a note auditions it through onPreviewNote (note-on, then
       note-off on mouseUp).
-    Keys handled by MainComponent (Space, Tab, Ctrl+Z/Y/T/S/O/N) must not be consumed.
+    keyPressed() only handles Escape; everything else goes through the command manager.
 
     Message thread only. Listens to the clip's ValueTree to repaint on undo/redo. */
 class PianoRoll : public juce::Component,
+                  public juce::ApplicationCommandTarget,
                   private juce::ValueTree::Listener
 {
 public:
@@ -73,6 +76,12 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+
+    // ApplicationCommandTarget: the editor commands (daw::commands::isEditorCommand).
+    juce::ApplicationCommandTarget* getNextCommandTarget() override;
+    void getAllCommands (juce::Array<juce::CommandID>&) override;
+    void getCommandInfo (juce::CommandID, juce::ApplicationCommandInfo&) override;
+    bool perform (const InvocationInfo&) override;
 
 private:
     enum class DragMode { none, move, length, velocity, marquee, loopEnd, keyboard, add, scrub, erase, keyboardResize };
@@ -144,6 +153,13 @@ private:
     void cancelDrag (bool restoreSelection = false);
     void previewNote (int pitch, float velocity);
     void stopPreview();
+
+    // Editing commands; each is one undo step.
+    void copySelection();
+    void pasteNotes();
+    void deleteSelectedNotes (const juce::String& actionName);
+    void duplicateSelection();
+    void moveSelection (int pitchDelta, double beatDelta);
 
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
     void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override;

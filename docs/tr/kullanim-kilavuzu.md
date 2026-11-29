@@ -182,9 +182,9 @@ Izgara çizgilerinin sıklığı zoom'a göre kendiliğinden değişir (1/16'dan
 | Taşı | Clip'in gövdesinden tutup sürükle. Izgaraya yapışır; **Alt** ile serbest. Aynı türden başka bir track'e de taşınabilir (ses → ses, MIDI → MIDI) |
 | Başını / sonunu kırp | Clip'in sol ya da sağ kenarına (~6 piksel) gel; imleç ↔ olunca sürükle |
 | Sil | **Delete** ya da **Backspace** |
-| Çoğalt | **Ctrl+D**: kopya, clip'in bittiği yere yerleşir |
+| Çoğalt | **Ctrl+B**: kopya, clip'in bittiği yere yerleşir (birden çok seçili clip'te de çalışır) |
 | Böl | Playhead'i clip'in içine getir ve **Ctrl+E** |
-| Loop aç/kapat | **Ctrl+L** |
+| Loop aç/kapat | **Ctrl+Shift+L** |
 | Sürüklemeyi iptal et | Sürüklerken **Escape** |
 | Aç (MIDI) | Clip'e çift tıkla: alt panelde piano roll açılır |
 | Yeni MIDI clip | MIDI track'te boş bir yere çift tıkla: o bara 1 barlık boş, döngülü bir clip eklenir ve açılır |
@@ -267,7 +267,7 @@ Bir MIDI clip'e çift tıkladığında alt panelin **Clip** sekmesinde piano rol
 | Uzat / kısalt | Notanın sağ kenarını sürükle (bütün seçili notalar birlikte) |
 | Sil | **Delete** / **Backspace**, ya da notaya **sağ tıkla** |
 | Silgi | **Sağ tuşu basılı tutup** notaların üzerinden geç: geçtiğin notalar silinir (FL Studio gibi). Bir sürüklemede silinenlerin hepsi tek Ctrl+Z ile geri gelir |
-| Çoğalt | **Ctrl+D**: seçim kendisinden hemen sonraya kopyalanır |
+| Çoğalt | **Ctrl+B**: seçim kendisinden hemen sonraya kopyalanır |
 | Transpoze | **↑ / ↓**: yarım ton; **Shift + ↑ / ↓**: bir oktav |
 | Zamanda kaydır | **← / →**: bir ızgara adımı |
 | Velocity | Velocity şeridinde bir notanın çubuğunu yukarı-aşağı sürükle (seçili notalar birlikte değişir) |
@@ -692,7 +692,7 @@ hem LV2 olarak `build/tests/plugins` klasörüne derlenirler. Denemek için ekle
 | Open... | Ctrl+O | `.diydaw` dosyası aç |
 | Save | Ctrl+S | Kaydet (ilk seferde dosya adı sorar) |
 | Save As... | Ctrl+Shift+S | Farklı kaydet |
-| Export Audio... | Ctrl+Shift+R | WAV olarak dışa aktar |
+| Export Audio... | Ctrl+R | WAV olarak dışa aktar |
 | Plugins... | | Eklenti yöneticisi |
 
 - Kaydedilmemiş değişiklik varken yeni proje açarken, başka bir proje açarken ya da programı
@@ -721,7 +721,7 @@ Dosya formatının ayrıntıları için [dosya-formati.md](dosya-formati.md) bel
 
 ![Export penceresi](../images/export-dialog.png)
 
-**File → Export Audio...** (Ctrl+Shift+R):
+**File → Export Audio...** (Ctrl+R):
 
 | Seçenek | Açıklama |
 | --- | --- |
@@ -755,7 +755,7 @@ diyDaw --export cikti.wav proje.diydaw
 
 ## 21. Ses ayarları
 
-**Audio...** düğmesi ses kartı ayarlarını açar: çıkış cihazı, sample rate ve buffer boyutu.
+**Audio...** düğmesi (ya da **F10**, File → Preferences → Audio) ses kartı ayarlarını açar: çıkış cihazı, sample rate ve buffer boyutu.
 
 - Linux'ta varsayılan olarak **ALSA** kullanılır. PipeWire kullanan sistemlerde ALSA üzerinden
   PipeWire'a bağlanır ve ek ayar gerekmez.

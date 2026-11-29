@@ -37,6 +37,22 @@ public:
     void setHeaderWidth (int);
     std::function<void (int)> onHeaderWidthChanged;
 
+    /** The clip lanes: the focused component while editing clips, and the command target for
+        the editor commands (clip selection, clipboard, nudge, zoom; see daw::commands). */
+    juce::Component& getLanesComponent() noexcept;
+    juce::ApplicationCommandTarget& getCommandTarget() noexcept;
+
+    /** Highlights the selected track's header (the owner keeps the selection) and scrolls it
+        into view; paste goes to this track. */
+    void setSelectedTrack (juce::ValueTree track);
+
+    /** Opens the name editor of this track's header. */
+    void startRenamingTrack (juce::ValueTree track);
+
+    /** While playing, page the view when the playhead leaves it (on by default). */
+    void setFollowPlayhead (bool shouldFollow) noexcept { followPlayhead = shouldFollow; }
+    bool isFollowingPlayhead() const noexcept { return followPlayhead; }
+
     /** Snapshot helper: expand tracks containing automation lanes (UI state only). */
     void showAutomationForTracksWithAutomation();
 
@@ -60,6 +76,8 @@ private:
     struct ImportBatch;
 
     void geometryChanged();
+    void zoomBy (double factor);   // around the playhead when visible, else the view centre
+    void zoomToFit();              // the whole song
     void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     void scrollOrZoom (const juce::MouseEvent&, const juce::MouseWheelDetails&, bool overLanes);
     void finishImport (const ImportBatch&);
@@ -79,6 +97,8 @@ private:
     std::unique_ptr<Lanes> lanes;
     std::unique_ptr<juce::Component> headerResizeHandle;
     double playheadBeat = 0.0;
+    juce::ValueTree selectedTrack;
+    bool followPlayhead = true;
     double lastBpm = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ArrangementView)

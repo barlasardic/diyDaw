@@ -107,18 +107,30 @@ their per-track components from ValueTree child-added/removed callbacks.
   space moves the playhead there (snapped) and clears the selection.
 - Zoom: Ctrl+wheel (anchored at mouse) and vertical drag on the ruler. Scroll: wheel /
   Shift+wheel / horizontal trackpad scroll moves the view in time.
-- Clips: drawn with `paintClip()`. Click selects (one selected clip at a time is fine).
+- Clips: drawn with `paintClip()`. Click selects; Shift/Ctrl+click toggles; dragging from empty
+  space draws a selection rectangle. Dragging a selected clip moves the whole selection
+  (`Project::moveClips`, keeps clip identity).
   Drag the body to move (snapped to grid, Alt = no snap; can move to another lane).
   Drag within ~6 px of the left/right edge to trim (resize cursor). While dragging, show
   the clip at its new position as a ghost; commit to Project only on mouseUp (one
   `beginTransaction` + one Project call), because Project overwrites clips it lands on.
-- Keys (when the view has focus): Delete/Backspace = delete selected; Ctrl+D = duplicate;
-  Ctrl+E = split selected clip at the playhead; Ctrl+L = toggle loop on selected clip.
-  Space, Tab, Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y / Ctrl+T must keep working (handled by
-  MainComponent — don't consume them).
+- Keys are commands, not keyPressed code (see "Keyboard shortcuts" below).
 - File drop from the OS onto a lane: `SamplePool::loadAsync`, then `Project::addClip` at the
   snapped drop beat on that lane. Multiple files: place them one after another.
 - Follow: while playing, if the playhead leaves the visible area, page the view so it's visible.
+
+## Keyboard shortcuts
+- Every action is a `daw::commands` id (`app/Commands.h/.cpp`: name, category, FL Studio-style
+  default keys). Never renumber ids (user key mappings store them); append before `end`.
+- `MainComponent` is the `ApplicationCommandTarget` for global commands and saves the user's
+  mappings (differences from the defaults) in the app settings ("keyMappings"). Editor commands
+  (`isEditorCommand`: clipboard, selection, nudge, zoom) are handled by the focused editor —
+  `ArrangementView`'s lanes or `PianoRoll` — and forwarded by MainComponent to the last focused one.
+- Components' `keyPressed` only handle gesture keys like Escape; the editors have the key
+  mappings as a KeyListener so a parent Viewport can't take arrow / page keys first. Unmapped
+  plain letters fall through to the computer MIDI keyboard.
+- File > Preferences (F10) has the Shortcuts editor (`app/PreferencesPanel`); snapshot it with
+  `--dialog shortcuts`.
 
 ## Build
 ```

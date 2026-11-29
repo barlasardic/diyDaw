@@ -177,9 +177,9 @@ Grid spacing adapts to the zoom level, from sixteenth notes to bars. Bar lines a
 | Move | Drag the clip's body. Snaps to the grid; **Alt** disables snapping. You can move to another track of the same type (audio → audio, MIDI → MIDI) |
 | Trim start / end | Move within about 6 pixels of the left or right edge; drag when the cursor changes to ↔ |
 | Delete | **Delete** or **Backspace** |
-| Duplicate | **Ctrl+D** places the copy at the clip's end |
+| Duplicate | **Ctrl+B** places the copy at the clip's end (works on several selected clips) |
 | Split | Place the playhead inside the clip and press **Ctrl+E** |
-| Toggle looping | **Ctrl+L** |
+| Toggle looping | **Ctrl+Shift+L** |
 | Cancel a drag | **Escape** while dragging |
 | Open (MIDI) | Double-click the clip to open the piano roll in the bottom panel |
 | New MIDI clip | Double-click empty space on a MIDI track to create and open a one-bar, empty, looping clip at that bar |
@@ -259,7 +259,7 @@ Double-click a MIDI clip to open the piano roll in the bottom panel's **Clip** t
 | Resize | Drag a note's right edge; all selected notes resize together |
 | Delete | **Delete** / **Backspace**, or **right-click** a note |
 | Eraser | **Hold the right button** and drag across notes to delete them, as in FL Studio. One Ctrl+Z restores all notes deleted in the gesture |
-| Duplicate | **Ctrl+D** copies the selection immediately after itself |
+| Duplicate | **Ctrl+B** copies the selection immediately after itself |
 | Transpose | **↑ / ↓** by a semitone; **Shift + ↑ / ↓** by an octave |
 | Move in time | **← / →** by one grid step |
 | Velocity | Drag a note's bar vertically in the velocity lane; selected notes change together |
@@ -682,7 +682,7 @@ The **File** menu:
 | Open... | Ctrl+O | Open a `.diydaw` file |
 | Save | Ctrl+S | Save; asks for a filename the first time |
 | Save As... | Ctrl+Shift+S | Save under another name |
-| Export Audio... | Ctrl+Shift+R | Export as WAV |
+| Export Audio... | Ctrl+R | Export as WAV |
 | Plugins... | | Plugin Manager |
 
 - Creating a new project, opening another, or quitting with unsaved changes prompts you to
@@ -711,7 +711,7 @@ See [file-format.md](file-format.md) for details of the project format.
 
 ![Export dialog](images/export-dialog.png)
 
-Choose **File → Export Audio...** (Ctrl+Shift+R):
+Choose **File → Export Audio...** (Ctrl+R):
 
 | Option | Description |
 | --- | --- |
@@ -745,7 +745,7 @@ diyDaw --export output.wav project.diydaw
 
 ## 21. Audio settings
 
-**Audio...** opens settings for the output device, sample rate, and buffer size.
+**Audio...** (or **F10**, File → Preferences → Audio) opens settings for the output device, sample rate, and buffer size.
 
 - Linux uses **ALSA** by default. On PipeWire systems, it connects through ALSA to PipeWire
   without extra configuration.
@@ -793,11 +793,11 @@ Make a short loop from an empty project:
 4. Press **PAT**, then **Space** to loop the drums. Vary the hi-hat velocities in the velocity lane.
 5. Add a synth track with **+ MIDI**, create a clip, and draw a simple bass line. In the Device
    tab, make a bass sound with Osc 2 Semi at −12 and a low Cutoff.
-6. Return to **SONG**. Duplicate clips with **Ctrl+D** to fill 8 bars.
+6. Return to **SONG**. Duplicate clips with **Ctrl+B** to fill 8 bars.
 7. Add **+ Add Effect → Delay** to the synth track and **Compressor** to the master.
 8. Press **A** on the synth track, choose "Synth: Filter cutoff", and draw a rising envelope
    over 8 bars.
-9. Save with **Ctrl+S** and export to WAV with **Ctrl+Shift+R**.
+9. Save with **Ctrl+S** and export to WAV with **Ctrl+R**.
 
 For ready-made examples, open `examples/midi-demo.diydaw` (synth, effects, automation) or
 `examples/drums-demo.diydaw` (drum rack).

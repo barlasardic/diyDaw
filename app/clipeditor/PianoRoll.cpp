@@ -1,4 +1,5 @@
 #include "PianoRoll.h"
+#include "Commands.h"
 #include "DawLookAndFeel.h"
 #include "DrumRack.h"
 
@@ -982,71 +983,182 @@ void PianoRoll::mouseWheelMove (const juce::MouseEvent& event, const juce::Mouse
 
 bool PianoRoll::keyPressed (const juce::KeyPress& key)
 {
-    const auto code = key.getKeyCode();
-    if (code == juce::KeyPress::escapeKey && drag.mode != DragMode::none)
+    if (key.getKeyCode() == juce::KeyPress::escapeKey && drag.mode != DragMode::none)
     {
         cancelDrag (true);
         return true;
     }
+    return false; // editing keys arrive as commands (getAllCommands / perform)
+}
+
+// ---- commands -----------------------------------------------------------------------
+
+namespace
+{
+    /** Notes copied from any piano roll: content-beat positions as copied. */
+    struct NoteClipboardEntry
+    {
+        double start, length;
+        int pitch;
+        float velocity;
+    };
+    std::vector<NoteClipboardEntry> noteClipboard;
+}
+
+juce::ApplicationCommandTarget* PianoRoll::getNextCommandTarget()
+{
+    return findFirstTargetParentComponent();
+}
+
+void PianoRoll::getAllCommands (juce::Array<juce::CommandID>& ids)
+{
+    ids.addArray (std::initializer_list<juce::CommandID> { commands::cut, commands::copy, commands::paste, commands::duplicate, commands::selectAll, commands::deselectAll, commands::deleteSelection,
+                    commands::nudgeLeft, commands::nudgeRight, commands::nudgeUp, commands::nudgeDown, commands::nudgeOctaveUp, commands::nudgeOctaveDown,
+                    commands::zoomIn, commands::zoomOut, commands::zoomToFit });
+}
+
+void PianoRoll::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo& info)
+{
+    commands::getInfo (id, info);
+    validateSelection();
+
+    auto enabled = hasClip();
+    switch (id)
+    {
+        case commands::paste:     enabled = enabled && ! noteClipboard.empty(); break;
+        case commands::selectAll: break;
+        case commands::zoomIn: case commands::zoomOut: case commands::zoomToFit: break;
+        default:                  enabled = enabled && ! selection.empty(); break;
+    }
+    info.setActive (enabled);
+}
+
+bool PianoRoll::perform (const InvocationInfo& invocation)
+{
     validateSelection();
     if (! hasClip())
         return false;
-    const auto command = commandDown (key.getModifiers());
-    if (command && code == 'A')
+
+    const auto zoom = [this] (double factor)
     {
-        cancelDrag();
-        selection.clear();
-        for (const auto& note : clip)
-            if (note.hasType (ids::NOTE))
-                selection.push_back (note);
+        needsFit = false;
+        geometry.zoomAround (gridBounds().getWidth() * 0.5f, factor);
         repaint();
-        return true;
+    };
+
+    switch (invocation.commandID)
+    {
+        case commands::cut:
+            copySelection();
+            deleteSelectedNotes ("Cut notes");
+            return true;
+        case commands::copy:            copySelection(); return true;
+        case commands::paste:           pasteNotes(); return true;
+        case commands::duplicate:       duplicateSelection(); return true;
+        case commands::deleteSelection: deleteSelectedNotes ("Delete notes"); return true;
+        case commands::selectAll:
+            cancelDrag();
+            selection.clear();
+            for (const auto& note : clip)
+                if (note.hasType (ids::NOTE))
+                    selection.push_back (note);
+            repaint();
+            return true;
+        case commands::deselectAll:
+            cancelDrag();
+            selection.clear();
+            repaint();
+            return true;
+        case commands::nudgeLeft:       moveSelection (0, -geometry.gridBeats()); return true;
+        case commands::nudgeRight:      moveSelection (0, geometry.gridBeats()); return true;
+        case commands::nudgeUp:         moveSelection (1, 0.0); return true;
+        case commands::nudgeDown:       moveSelection (-1, 0.0); return true;
+        case commands::nudgeOctaveUp:   moveSelection (12, 0.0); return true;
+        case commands::nudgeOctaveDown: moveSelection (-12, 0.0); return true;
+        case commands::zoomIn:          zoom (1.25); return true;
+        case commands::zoomOut:         zoom (0.8); return true;
+        case commands::zoomToFit:       fitClip(); repaint(); return true;
+        default:                        return false;
     }
+}
+
+void PianoRoll::copySelection()
+{
     if (selection.empty())
-        return false;
+        return;
+    noteClipboard.clear();
+    for (const auto& note : selection)
+        noteClipboard.push_back ({ Project::getNoteStart (note), Project::getNoteLength (note),
+                                   Project::getNotePitch (note), Project::getNoteVelocity (note) });
+}
 
-    if (code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey)
-    {
-        cancelDrag();
-        const auto notes = selection;
-        project.beginTransaction ("Delete notes");
-        for (const auto& note : notes)
-            if (hasNote (note))
-                project.deleteNote (note);
-        selection.clear();
-        repaint();
-        return true;
-    }
-    if (command && code == 'D')
-    {
-        cancelDrag();
-        double first = std::numeric_limits<double>::max(), end = 0.0;
-        std::vector<NoteState> originals;
-        for (const auto& note : selection)
-        {
-            originals.push_back (readNote (note));
-            first = juce::jmin (first, Project::getNoteStart (note));
-            end = juce::jmax (end, Project::getNoteStart (note) + Project::getNoteLength (note));
-        }
-        project.beginTransaction ("Duplicate notes");
-        selection.clear();
-        for (const auto& state : originals)
-        {
-            const auto note = project.addNote (clip, state.pitch, state.start + end - first, state.length, state.velocity);
-            if (hasNote (note))
-                selection.push_back (note);
-        }
-        repaint();
-        return true;
-    }
-    // Leave transport, tab switching, undo and document shortcuts to MainComponent.
-    if (command || key.getModifiers().isAltDown())
-        return false;
-    const auto vertical = code == juce::KeyPress::upKey || code == juce::KeyPress::downKey;
-    const auto horizontal = code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey;
-    if (! vertical && ! horizontal)
-        return false;
+void PianoRoll::pasteNotes()
+{
+    if (noteClipboard.empty())
+        return;
+    cancelDrag();
 
+    auto first = std::numeric_limits<double>::max();
+    for (const auto& entry : noteClipboard)
+        first = juce::jmin (first, entry.start);
+
+    // At the playhead when it is inside this clip, otherwise where the notes were copied from.
+    refresh();
+    const auto target = playheadBeat >= 0.0 ? juce::jmax (0.0, geometry.snapFloor (playheadBeat)) : first;
+
+    project.beginTransaction ("Paste notes");
+    selection.clear();
+    for (const auto& entry : noteClipboard)
+    {
+        const auto note = project.addNote (clip, entry.pitch, entry.start - first + target, entry.length, entry.velocity);
+        if (hasNote (note))
+            selection.push_back (note);
+    }
+    repaint();
+}
+
+void PianoRoll::deleteSelectedNotes (const juce::String& actionName)
+{
+    if (selection.empty())
+        return;
+    cancelDrag();
+    const auto notes = selection;
+    project.beginTransaction (actionName);
+    for (const auto& note : notes)
+        if (hasNote (note))
+            project.deleteNote (note);
+    selection.clear();
+    repaint();
+}
+
+void PianoRoll::duplicateSelection()
+{
+    if (selection.empty())
+        return;
+    cancelDrag();
+    double first = std::numeric_limits<double>::max(), end = 0.0;
+    std::vector<NoteState> originals;
+    for (const auto& note : selection)
+    {
+        originals.push_back (readNote (note));
+        first = juce::jmin (first, Project::getNoteStart (note));
+        end = juce::jmax (end, Project::getNoteStart (note) + Project::getNoteLength (note));
+    }
+    project.beginTransaction ("Duplicate notes");
+    selection.clear();
+    for (const auto& state : originals)
+    {
+        const auto note = project.addNote (clip, state.pitch, state.start + end - first, state.length, state.velocity);
+        if (hasNote (note))
+            selection.push_back (note);
+    }
+    repaint();
+}
+
+void PianoRoll::moveSelection (int pitchDelta, double beatDelta)
+{
+    if (selection.empty())
+        return;
     cancelDrag();
     int low = 127, high = 0;
     auto first = std::numeric_limits<double>::max();
@@ -1056,19 +1168,17 @@ bool PianoRoll::keyPressed (const juce::KeyPress& key)
         high = juce::jmax (high, Project::getNotePitch (note));
         first = juce::jmin (first, Project::getNoteStart (note));
     }
-    const auto semitones = key.getModifiers().isShiftDown() ? 12 : 1;
-    const auto pitchDelta = vertical ? juce::jlimit (-low, 127 - high, code == juce::KeyPress::upKey ? semitones : -semitones) : 0;
-    const auto beatDelta = horizontal ? juce::jmax (-first, code == juce::KeyPress::rightKey ? geometry.gridBeats() : -geometry.gridBeats()) : 0.0;
+    pitchDelta = juce::jlimit (-low, 127 - high, pitchDelta);
+    beatDelta = juce::jmax (-first, beatDelta);
     if (pitchDelta != 0 || ! juce::exactlyEqual (beatDelta, 0.0))
     {
         const auto notes = selection;
-        project.beginTransaction (vertical ? "Transpose notes" : "Move notes");
+        project.beginTransaction (pitchDelta != 0 ? "Transpose notes" : "Move notes");
         for (const auto& note : notes)
             if (hasNote (note))
                 project.moveNote (note, Project::getNoteStart (note) + beatDelta, Project::getNotePitch (note) + pitchDelta);
     }
     repaint();
-    return true;
 }
 
 void PianoRoll::focusLost (FocusChangeType) { cancelDrag (true); }

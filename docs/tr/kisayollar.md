@@ -2,7 +2,9 @@
 
 # diyDaw Kısayolları
 
-Bütün klavye ve fare kısayolları. "Ctrl" Linux'taki Control tuşudur. Ayrıntılı açıklamalar için
+Bütün klavye ve fare kısayolları. "Ctrl" Linux'taki Control tuşudur. Tuşlar FL Studio tarzı
+varsayılanlardır: **File → Preferences… → Shortcuts** (F10) içinden değiştirilebilir, "reset to defaults"
+bu listeye döndürür. Ayrıntılı açıklamalar için
 [kullanım kılavuzuna](kullanim-kilavuzu.md) bakın.
 
 ## Genel
@@ -10,18 +12,46 @@ Bütün klavye ve fare kısayolları. "Ctrl" Linux'taki Control tuşudur. Ayrın
 | Kısayol | Görev |
 | --- | --- |
 | **Space** | Çal / durdur |
-| **Tab** | Arrangement ↔ Mikser |
-| **Shift+Tab** | Alt panelde Clip ↔ Device sekmesi |
-| **Ctrl+Z** | Geri al |
+| **Ctrl+Z** / **Ctrl+Alt+Z** | Geri al |
 | **Ctrl+Shift+Z** / **Ctrl+Y** | Yinele |
 | **Ctrl+N** | Yeni proje |
 | **Ctrl+O** | Proje aç |
 | **Ctrl+S** | Kaydet |
 | **Ctrl+Shift+S** | Farklı kaydet |
-| **Ctrl+Shift+R** | Ses olarak dışa aktar (export) |
+| **Ctrl+R** | Ses olarak dışa aktar (export) |
+| **F10** | Tercihler (ses ayarları, klavye kısayolları) |
+
+## Pencereler ve paneller
+
+| Kısayol | Görev |
+| --- | --- |
+| **F5** | Arrangement'ı göster |
+| **F9** | Mikseri göster |
+| **Tab** | Arrangement ↔ Mikser |
+| **F6** | Alt panel: seçili track'in Device sekmesi |
+| **F7** | Alt panel: son seçilen MIDI clip'in piano roll'u |
+| **Shift+Tab** | Alt panelde Clip ↔ Device sekmesi |
+| **F12** | Alt paneli aç / kapat |
+| **F11** | Tam ekran |
+| **PageUp** / **Ctrl+=** / **Num +** | Yakınlaştır (odaktaki arrangement ya da piano roll) |
+| **PageDown** / **Ctrl+-** / **Num −** | Uzaklaştır |
+| **Ctrl+0** | Sığdır (bütün şarkı / bütün clip) |
+| **Ctrl+Shift+F** | Playhead'i takip et aç / kapat |
+
+## Track'ler (seçili track)
+
+| Kısayol | Görev |
+| --- | --- |
 | **Ctrl+T** | Yeni audio track |
 | **Ctrl+Shift+T** | Yeni MIDI track (synth'li) |
 | **Ctrl+Alt+T** | Yeni drum track (drum rack'li) |
+| **Alt+↑** / **Alt+↓** | Önceki / sonraki track'i seç |
+| **Ctrl+Alt+↑** / **Ctrl+Alt+↓** | Track'i yukarı / aşağı taşı |
+| **Ctrl+Shift+B** | Track'i çoğalt (clip'ler, cihazlar, otomasyon) |
+| **Ctrl+Delete** | Track'i sil (geri alınabilir) |
+| **F2** | Track'i yeniden adlandır |
+| **Ctrl+M** | Sustur / aç (mute) |
+| **Alt+S** | Solo aç / kapat |
 
 ## Transport ve konum
 
@@ -33,7 +63,9 @@ Bütün klavye ve fare kısayolları. "Ctrl" Linux'taki Control tuşudur. Ayrın
 | BPM kutusunda çift tık | 120 BPM |
 | Konum çubuğuna tıklama / sürükleme | Konuma atla / scrub (16'lıklara yapışır) |
 | … + **Alt** | Yapışmadan serbest |
-| **PAT** / **SONG** | Pattern modu / şarkı modu |
+| **PAT** / **SONG** / **Ctrl+L** | Pattern modu / şarkı modu |
+| **Home** / **End** | Başa (pattern'in başına) / şarkının sonuna git |
+| **Ctrl+←** / **Ctrl+→** | Playhead bir bar geri / ileri |
 
 ## Arrangement
 
@@ -46,13 +78,19 @@ Bütün klavye ve fare kısayolları. "Ctrl" Linux'taki Control tuşudur. Ayrın
 | **Shift + tekerlek** | Zamanda kaydırma |
 | Boş alana tıklama | Playhead'i taşı, seçimi kaldır, track'i seç |
 | Clip'e tıklama | Clip'i seç |
+| **Shift** / **Ctrl** + clip'e tıklama | Seçime ekle / çıkar |
+| Boş alandan sürükleme | Seçim dikdörtgeni (tıklama playhead'i de taşır) |
 | Clip gövdesini sürükleme | Taşı (aynı türden başka track'e de); **Alt** serbest |
 | Clip kenarını sürükleme | Başını / sonunu kırp |
 | **Escape** (sürüklerken) | İptal |
-| **Delete** / **Backspace** | Seçili clip'i sil |
-| **Ctrl+D** | Seçili clip'i çoğalt (hemen arkasına) |
-| **Ctrl+E** | Seçili clip'i playhead'den böl |
-| **Ctrl+L** | Seçili clip'in loop'unu aç/kapat |
+| **Delete** / **Backspace** | Seçili clip'leri sil |
+| **Ctrl+A** / **Ctrl+D** | Bütün clip'leri seç / seçimi kaldır |
+| **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | Kopyala / kes / yapıştır (playhead'e, seçili track'e) |
+| **Ctrl+B** | Seçimi hemen arkasına çoğalt |
+| **Ctrl+E** | Seçili clip'leri playhead'den böl |
+| **Ctrl+Shift+L** | Seçili clip'lerin loop'unu aç/kapat |
+| **← / →** | Seçili clip'leri bir ızgara adımı kaydır |
+| **↑ / ↓** | Seçili clip'leri üst / alt track'e taşı |
 | MIDI clip'e çift tık | Piano roll'da aç |
 | MIDI track'te boş yere çift tık | 1 barlık yeni MIDI clip oluştur ve aç |
 | Ses dosyası sürükle-bırak | Track'e clip olarak ekle (en alta: yeni track) |
@@ -61,6 +99,8 @@ Bütün klavye ve fare kısayolları. "Ctrl" Linux'taki Control tuşudur. Ayrın
 
 | Kısayol | Görev |
 | --- | --- |
+| Başlığa tıklama (boş alan ya da isim) | Track'i seç |
+| Mikser şeridine tıklama (boş alan, isim ya da metre) | Track'i seç |
 | İsme çift tık | Yeniden adlandır |
 | Numaralı düğme | Track'i aç/kapat (mute) |
 | **S** | Solo |
@@ -80,13 +120,14 @@ Bütün klavye ve fare kısayolları. "Ctrl" Linux'taki Control tuşudur. Ayrın
 | Notaya tıklama | Seç |
 | **Shift** / **Ctrl** + tıklama | Seçime ekle / çıkar |
 | Boş yerden sürükleme | Seçim dikdörtgeni |
-| **Ctrl+A** | Hepsini seç |
+| **Ctrl+A** / **Ctrl+D** | Hepsini seç / seçimi kaldır |
+| **Ctrl+C** / **Ctrl+X** / **Ctrl+V** | Kopyala / kes / yapıştır (playhead clip içindeyse oraya) |
 | Notaları sürükleme | Zamanda ve perdede taşı; **Alt** serbest |
 | Notanın sağ kenarını sürükleme | Uzunluk (seçili notaların hepsi) |
 | **Delete** / **Backspace** | Seçili notaları sil |
 | **Sağ tık** | Notayı sil |
 | **Sağ tuşla sürükleme** | Silgi: üzerinden geçilen notaları sil |
-| **Ctrl+D** | Seçimi hemen arkasına çoğalt |
+| **Ctrl+B** | Seçimi hemen arkasına çoğalt |
 | **↑ / ↓** | Yarım ton transpoze |
 | **Shift + ↑ / ↓** | Bir oktav transpoze |
 | **← / →** | Bir ızgara adımı kaydır |
@@ -116,7 +157,7 @@ Bütün klavye ve fare kısayolları. "Ctrl" Linux'taki Control tuşudur. Ayrın
 
 ## Canlı çalma (seçili MIDI track)
 
-Sadece Ctrl/Alt/Shift basılı değilken.
+Sadece Ctrl/Alt/Shift basılı değilken ve kısayol atanmamış harfler için.
 
 | Tuş | Görev |
 | --- | --- |
